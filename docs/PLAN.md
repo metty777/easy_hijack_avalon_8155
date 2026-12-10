@@ -1,7 +1,8 @@
-# 精简版车机助手 + 电脑端分发器 · 方案 v0.2
+# 精简版车机助手 + 电脑端分发器 · 方案 v0.3
 
-> v0.2（2026-12-10）· 状态：**参数已定，等一句"开工"即进入 M1**
-> v0.1 → v0.2 的变化全部来自两轮问答：删 root、删 daemon、加原厂白名单、锁 SWX157、桌面端只走局域网、macOS 出 universal。
+> v0.3（2026-12-10）· 状态：**参数已定，等一句"开工"即进入 M1**
+> v0.1 → v0.2：删 root、删 daemon、加原厂白名单、锁 SWX157、桌面端只走局域网、macOS 出 universal。
+> v0.2 → v0.3：装机第 4 步**拆成两条命令**（不赌 `&&`）；补「白名单到底怎么自动的」机制全解；工程模式手动入口确认已实证。
 > 基线：`metty777/avalon-assistant` @ `e002493`（code40，74 文件 / 31 类 / 9,450 行）
 
 ---
@@ -37,6 +38,9 @@
 | D9 | macOS | **universal 单包** | 一份 `.app` 覆盖 arm64+x64；公证可选 |
 | D10 | Windows | 接受 SmartScreen 黄条 | 不签名，无安装器，裸 exe |
 | D11 | Android 版本 | **11** | 适配表按 API 30 写；`targetSdk 22` 锁死策略不变 |
+| D12 | 装机命令 | **拆两条**：`curl` 拉脚本、`sh` 跑脚本，各自独立进程 | 不赌 `&&`；脚本不继承调用方环境，`BASE_URL` 必须烧进文件 |
+| D13 | 工程模式入口 | 白纸车可通过车机操作进入（**已实证**） | README 只留占位，实车路径待补一行 |
+| D14 | 白名单语义 | 原厂 `com.desaysv.vehiclemonitor` 的 WhiteApps（**待你最后确认**） | 见 §4.4 机制全解 |
 
 ---
 
@@ -108,12 +112,19 @@
 | **打开沙发助手** | `getLaunchIntentForPackage("com.shafa.markethd")` | 未装 → 提示走 install.sh |
 | **打开工程模式** | `getLaunchIntentForPackage("com.desaysv.dsvengmode")`，缺省 `setClassName(…activity.MainActivity)` | 同完整版实证 |
 
-控制台里敲的那一行（单行、可粘贴、不落脚本）：
+控制台里敲的**只有一条**：`sh /sdcard/c2/fw.sh`
+
+> 刻意不敲长命令：完整版在这个控制台里实证能跑的是 `sh /sdcard/c2/daemon.sh` 这种「单条 + 无分号 + 无引号」形态；控制台对 `;`、`$(...)`、管道的支持未验证（也可能被 shell 拆分方式弄坏）。所以把逻辑放进脚本、由 app 启动时写入 `/sdcard/c2/fw.sh`，控制台只负责执行一个文件——把不确定性收敛到 0。
+
+`fw.sh`（app 写入，约 10 行）：
 
 ```sh
-setprop vendor.sviptables.clear 0; setprop vendor.sviptables.clear 1
+#!/system/bin/sh
+setprop vendor.sviptables.clear 0
+setprop vendor.sviptables.clear 1
 C=$(curl -m 4 -s -o /dev/null -w '%{http_code}' http://connect.rom.miui.com/generate_204)
-echo "$C" > /sdcard/c2d/fw_result; echo FW_CODE=$C
+[ "$C" != "204" ] && C=$(curl -m 4 -s -o /dev/null -w '%{http_code}' http://www.baidu.com/)
+echo "$C" > /sdcard/c2d/fw_result
 ```
 
 > 判定不依赖读屏（`tv_result` 是否吐 stdout 未实证），靠文件回读；`curl` 不在则退 `www.baidu.com` HEAD（待验证 V4）。
@@ -151,6 +162,50 @@ echo "$C" > /sdcard/c2d/fw_result; echo FW_CODE=$C
 | 组件 | 1 个前台服务（channel `avalon_guardian`、id 1052）+ 安装广播接收器 |
 | 依赖 | 原厂 `com.desaysv.vehiclemonitor` 必须存在、exported、FLAG_SYSTEM、`service.permission` 等于该权限名（四要素全部校验，任一不满足就不 bind） |
 | 不需要 | root、su、daemon、`QUERY_ALL_PACKAGES`、`PACKAGE_USAGE_STATS` |
+
+**机制全解（白名单到底怎么"自动"的）**
+
+先澄清一个词：完整版里"守护"指两个**毫无关系**的东西，这是最容易记混的地方。
+
+| 叫法 | 实体 | 身份 | 干什么 | 和白名单的关系 |
+|---|---|---|---|---|
+| `GuardianService` | **APK 内的 Java 前台服务** | 普通 app uid，零特权 | 白名单重放 + 拉起远程桥 | **就是它做的自动白名单** |
+| `daemon.sh` / `daemon_body.sh` | **uid1000 shell 循环** | 工程模式控制台/开机拉起 | cmd2 执行、防火墙重放、appops、心跳 | **完全无关** |
+
+所以：**自动白名单不需要 daemon、不需要 root、不需要钥匙、不需要联网**，只要 app 自己被系统跑起来即可。白纸车装完那一刻它就该是绿的。
+
+具体机制，四层：
+
+1. **权限门**：`com.desaysv.vehiclemonitor.WHITE_APPS_SERVICE` 是 `normal` 级 → 安装即授、无弹窗。这决定了普通第三方 app 能直接 `bindService` 到原厂管家，不需要任何特权。
+2. **服务四要素校验**（防止绑到冒名服务上）：`resolveService(new Intent("vehiclemonitor.aidl.WHITE_APPS_SERVICE").setPackage("com.desaysv.vehiclemonitor"))`，然后逐项要求 `packageName` 匹配、`exported=true`、`enabled=true`、`applicationInfo.flags & FLAG_SYSTEM != 0`、`serviceInfo.permission` 恰等于该权限名。任一不符 → 不 bind，UI 明示"此设备未提供原厂白名单服务"。
+3. **一次 binder 调用 = 提交一批包名**：
+   ```text
+   data.writeInterfaceToken("com.desaysv.vehiclemonitor.aidl.WhiteAppsRemote")
+   data.writeStringList(包名列表)          // 每批 ≤100 个
+   binder.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)
+   reply.readException(); status = reply.readInt()   // 1 = 原厂管家已确认添加
+   ```
+   批间 250ms，单批 10s 超时；只有 `status == 1` 才算成功并把包名记进 `confirmed`。
+4. **三路触发，缺一不可**：
+
+| 触发 | 时机 | 作用 |
+|---|---|---|
+| 服务创建/开机 | `GuardianService.onCreate` → `reconcile()` | 装完立刻、重启立刻补一次 |
+| 安装广播 | `PACKAGE_ADDED/REMOVED/REPLACED` → `reconcile()` | 用户装沙发管家后 60s 内自动入列 |
+| 15 分钟周期 | 上轮 `finish()` 里 `postDelayed(replay, 15min)` | **无条件全量重放**，不看差集 |
+
+**为什么第三条必须"无条件全量"而不是"只补缺的"**：12-08 实车事故的根因就是旧语义"已确认永不重放"——原厂服务端那份名单被清零（重启/管家自更新/用户清数据），而 app 侧 `whitelist.confirmedInstalls` 记账仍然写着"我加过了"，于是再也不补，B 站类应用从此没网（表现是"心跳活着、功能全死"）。`add` 本身是幂等的，重复提交已在名单里的包零副作用，所以宁可按 15 分钟全量重放：**清零后最坏 15 分钟内自愈**。
+
+**目标集合**：`getInstalledPackages` 里"自己 + 所有非系统包"（`FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP` 排除，自己的包名显式保留）。白纸车首装时通常只有自己一个，所以 UI 显示 `已确认 1 项` 就是正常态。
+
+**白纸车上的实际时间线**
+
+| 时刻 | 发生什么 |
+|---|---|
+| T+0 装完首启 | 前台服务起来 → 立即全量提交 → 状态行 `已确认 1 项` |
+| T+60s 装沙发管家 | 收到安装广播 → 自动补交 → `已确认 2 项` |
+| 每 15min | 静默全量重放一次，失败重试用同一节奏 |
+| 断电重启 | `BOOT_COMPLETED` → 服务自起 → 再补一次 |
 
 **验收（白纸车）**：W1 bind 成功且 `status=1`；W2 装沙发管家后 60s 内 `已确认` 从 1 变 2；W3 隔 20 分钟重放仍在跑；W4 停用原厂服务后不崩、只显示不可用；W5 断电重启自动恢复。
 
@@ -221,14 +276,18 @@ echo "$C" > /sdcard/c2d/fw_result; echo FW_CODE=$C
 ## 6. 白纸车装机流程（端到端）
 
 ```text
-① 电脑开 easy_hijack（同一局域网，允许防火墙传入）
-② 车机连同一 Wi-Fi/热点 → 打开浏览器/控制台确认能 ping 通电脑
-③ 车机进「工程模式 → 以太网检测」（控制台，uid1000）
-④ 手输一行：curl -m 900 -o /sdcard/c2/install.sh http://<PC-IP>:8090/install.sh && sh /sdcard/c2/install.sh
+① 电脑开 easy_hijack（同一局域网，防火墙放行 8090）
+② 车机连同一 Wi-Fi/热点
+③ 车机进「工程模式 → 以太网检测」（控制台 = uid1000；白纸车进入方式已实证，路径待补进 README）
+④ 两条命令，各自独立进程，绝不拼接：
+     命令一：curl -m 900 -o /sdcard/c2/install.sh http://<PC-IP>:8090/install.sh
+     命令二：sh /sdcard/c2/install.sh
 ⑤ 脚本：size/sha 校验 → pm install-create/write/commit → pm grant 钥匙 → am start 打开助手
 ⑥ 助手首启：自写无障碍列表（有钥匙）→ 球出现 → 白名单自动提交（无需钥匙）
 ⑦ 用户点「一键关闭防火墙」→ AutoDrive 跑一趟 → 回助手 → 绿
 ```
+
+**为什么必须是两条**：本车控制台"一条命令一个进程"，`&&` 是否被支持未验证（也不赌）；而且第二条进程与第一条**不共享环境变量、不共享工作目录**，所以 `BASE_URL` 不能靠 `export` 传，必须由桌面端在生成脚本时**烧进文件**。同理，脚本要覆盖地址只能靠参数：`sh /sdcard/c2/install.sh http://<PC-IP>:<port>`。
 
 **降级路径**（第 ⑤ 步没跑或钥匙没给）：按钮 1 只打开工程模式，并把那行命令显示在屏幕上供手输；白名单与悬浮球不受影响。
 
@@ -263,12 +322,19 @@ UI 顶部列出**本机所有非回环 IPv4**（接口名 + 地址），点选�
 
 ```sh
 #!/system/bin/sh
+# 由 easy_hijack 桌面端生成；__X__ 为生成时注入
 BASE=__BASE__; APK=__APK__; SZ=__SZ__; SHA=__SHA__; VC=__VC__; PKG=com.autoai.appstore
-# 尺寸 → sha256 → 流式 pm install → pm grant 钥匙 → am start → dumpsys 回读 versionCode
-# 任一步失败打印 XXX_BAD 并 exit 1；全绿打印 LITE_OK vc=<VC>
+L=/sdcard/c2/install.log; exec 2>&1; : > "$L"            # 全量落日志（控制台输出会被截断/中文乱码）
+log(){ echo "$@" >> "$L"; }
+[ -n "$1" ] && BASE="${1%/}"                              # 参数可覆盖地址
+# 1) 下载  2) size 校验  3) sha256 校验（无 sha256sum 则明告跳过）
+# 4) pm install-create → install-write(流式) → install-commit
+# 5) pm grant WRITE_SECURE_SETTINGS → 6) am start → 7) dumpsys 回读 versionCode
+# 任一步失败 log XXX_BAD 并 exit 1；全绿 log LITE_OK vc=$VC；末尾 cat "$L"
 ```
 
-不需要 su；控制台本身就是 uid1000。
+- **不依赖 `&&`、不依赖调用方环境**：地址、文件名、期望值全部烧进文件；日志全 ASCII，末尾 `cat` 一次把结论吐到控制台（完整版 `s36.sh` 同款做法，已实证）。
+- 不需要 `su`：控制台本身就是 uid1000。
 
 ---
 
@@ -328,12 +394,13 @@ easy_hijack_avalon_8155/
 
 ---
 
-## 10. 还需你确认（两条）+ 我的默认值
+## 10. 还需你确认（一条）+ 我的默认值
 
-1. **白名单指的是原厂 `com.desaysv.vehiclemonitor` 的 WhiteApps 吗？**（我按"是"写；若是"自建名单 + 自己写防火墙"，这块要重做，且必须有 root/daemon，与 D5 冲突）
-2. **白纸车没有 app 时，怎么进工程模式「以太网检测」？** 源码里只有 `startActivity` 到 `com.desaysv.dsvengmode`，但那儿要先有 app。首次装机依赖这个入口，需要你给一条实车路径（设置里的隐藏项 / 版本号连点 / 拨号码 / 音量旋钮组合…），我把它写进 README 的装机指引。
+1. **白名单确认一句**：就是指原厂 `com.desaysv.vehiclemonitor` 的 WhiteApps（§4.4 机制全解就是完整版那套，`GuardianService` 做的，与 shell daemon 无关）。你确认后这一项关掉。
 
-其余按默认：`bind 0.0.0.0`、端口 8090 顺延、Windows 不签、macOS 先 ad-hoc 后补公证、`versionCode` 100 起。
+~~工程模式入口~~ 已确认白纸车可进入（D13），README 里先留占位 `实车路径：<待补>`，你哪会儿想起来贴一行我就补上——**不阻塞 M1**。
+
+其余按默认：`bind 0.0.0.0`、端口 8090 顺延、Windows 不签、macOS 先 ad-hoc 后补公证、`versionCode` 100 起、装机两条命令、控制台只敲 `sh /sdcard/c2/fw.sh`。
 
 ---
 
