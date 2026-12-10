@@ -32,6 +32,7 @@
 - [📦 仓库里有什么](#-仓库里有什么)
 - [🔐 三条铁律](#-三条铁律)
 - [🛠 想自己构建](#-想自己构建)
+- [☕ 请作者喝杯咖啡](#-请作者喝杯咖啡)
 - [📄 版本与校验](#-版本与校验)
 
 ## 🚀 三步装到车上
@@ -180,6 +181,28 @@ bash tools/build_macos_app.sh universal          # → .app + .dmg
 # 自测
 cd desktop && go test ./... && cd .. && python3 tools/check_constants.py
 ```
+
+## ☕ 请作者喝杯咖啡
+
+这是车主在业余时间、和 AI 一点点磨出来的东西。装机包、电脑端工具、源码全部免费开源，没有任何收费版或阉割版。如果它帮到了你，欢迎请作者喝杯咖啡 —— 不是必须的，但每一杯都会变成继续把这件事做下去（真车实测、更多固件版本）的动力。
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/img/reward-wechat.jpeg" alt="微信收款码" width="260"><br><b>微信</b></td>
+    <td align="center" width="50%"><img src="docs/img/reward-alipay.jpeg" alt="支付宝收款码" width="260"><br><b>支付宝</b></td>
+  </tr>
+</table>
+
+**请过咖啡的朋友可以留个名。** 联系作者，把付款时用的昵称和想出现在名单上的名字告诉作者，作者按收款记录核对之后，会把你写进下面的「特别感谢名单」。联系的办法任选其一：打赏时直接在备注里写上想留的名字；没写的，事后开一个 Issue 说明也可以。名单不按金额排序，不用发付款截图。不想留名的话，什么都不用做。
+
+### 🙏 特别感谢名单
+
+名单与同一作者的前一个仓库 [desay-23mm-headunit](https://github.com/metty777/desay-23mm-headunit) 共用：
+
+- 冻柠不加冰
+- 单吊一筒_
+
+---
 
 ## 📄 版本、校验与许可
 
