@@ -117,6 +117,26 @@ def main() -> None:
     # 12 有 shebang 且会 cat 日志
     check("shebang+cat", text.startswith("#!/system/bin/sh") and 'cat "$L"' in text, "")
 
+    # 13 随包内置沙发管家：APK 里要有，install.sh 里要带上它的 sha
+    import zipfile
+    bundled = []
+    try:
+        with zipfile.ZipFile(apk) as bundle:
+            bundled = [n for n in bundle.namelist()
+                       if n.startswith("assets/bundled-apks/") and n.lower().endswith(".apk")]
+    except zipfile.BadZipFile:
+        pass
+    check("内置沙发管家", len(bundled) == 1, ", ".join(bundled) or "APK 里没有 assets/bundled-apks/*.apk")
+
+    shafa_line = [ln for ln in text.splitlines() if ln.startswith("SHAFA_SHA=")]
+    shafa_ok = False
+    if bundled and shafa_line:
+        with zipfile.ZipFile(apk) as bundle:
+            data = bundle.read(bundled[0])
+        digest = hashlib.sha256(data).hexdigest()
+        shafa_ok = shafa_line[0].split("=", 1)[1].strip().strip('"') == digest
+    check("SHAFA 常量", shafa_ok, shafa_line[0] if shafa_line else "install.sh 缺 SHAFA_SHA")
+
     print()
     print("✓ 全部通过" if ok_all else "✗ 有红项，按上面逐条排查")
     raise SystemExit(0 if ok_all else 1)

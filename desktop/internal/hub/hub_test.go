@@ -71,6 +71,14 @@ func TestAddAndRenderInstall(t *testing.T) {
 	if len(file.SHA256) != 64 {
 		t.Fatalf("sha256 长度 = %d", len(file.SHA256))
 	}
+	// 随包内置的沙发管家要被释放到服务根
+	shafa, ok := h.bundledShafa()
+	if !ok {
+		t.Fatalf("没有从 APK 里释放出沙发管家")
+	}
+	if shafa.Package != ShafaPackage || shafa.Size < 1<<20 {
+		t.Fatalf("沙发管家元数据不对：%+v", shafa)
+	}
 
 	text, err := h.RenderInstall("http://192.168.1.10:8090")
 	if err != nil {
@@ -90,6 +98,12 @@ func TestAddAndRenderInstall(t *testing.T) {
 	}
 	if strings.Contains(text, "__") {
 		t.Error("install.sh 里还有未替换的占位符")
+	}
+	if !strings.Contains(text, `SHAFA="`+shafa.Name+`"`) {
+		t.Errorf("install.sh 没带上沙发管家文件名")
+	}
+	if !strings.Contains(text, shafa.SHA256) {
+		t.Errorf("install.sh 没带上沙发管家 sha256")
 	}
 	if strings.Contains(text, "&&") {
 		t.Error("install.sh 里出现了 &&（本项目硬规则：不赌 &&）")

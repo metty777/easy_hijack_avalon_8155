@@ -21,7 +21,7 @@ if not dist.is_dir():
     dist.mkdir()
 
 # assets 白名单：名单外的目录 aapt2 -A 会静默丢包，故下面有防呆打印。
-ASSET_DIRS = ("orbs", "scripts")
+ASSET_DIRS = ("orbs", "scripts", "bundled-apks")
 
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
            or "/opt/homebrew/share/android-commandlinetools")

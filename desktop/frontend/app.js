@@ -144,10 +144,15 @@ function renderFiles(files, base) {
     spacer.className = "spacer";
     row.appendChild(spacer);
 
-    if (f.isApk) {
+    if (f.isApk && f.package === "com.autoai.appstore") {
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.textContent = "install.sh 目标";
+      row.appendChild(badge);
+    } else if (f.package === "com.shafa.markethd") {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "随助手一起装";
       row.appendChild(badge);
     }
 

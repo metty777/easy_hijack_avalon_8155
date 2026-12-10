@@ -12,6 +12,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +32,22 @@ def version_code(apk: Path) -> str:
                     if token.startswith("versionCode="):
                         return token.split("=", 1)[1].strip("'")
     raise SystemExit("拿不到 versionCode：请设置 ANDROID_SDK_ROOT 以使用 aapt")
+
+
+def bundled_shafa(apk: Path):
+    """从助手 APK 里取随包内置的沙发管家：返回 (名字, 字节数, sha256)。"""
+    try:
+        with zipfile.ZipFile(apk) as bundle:
+            for info in bundle.infolist():
+                name = info.filename
+                if not name.startswith("assets/bundled-apks/") or not name.lower().endswith(".apk"):
+                    continue
+                data = bundle.read(info)
+                base = os.path.basename(name)
+                return base, len(data), hashlib.sha256(data).hexdigest()
+    except (zipfile.BadZipFile, KeyError, OSError):
+        pass
+    return "", 0, ""
 
 
 def sha256(path: Path) -> str:
@@ -55,12 +72,16 @@ def main() -> None:
         raise SystemExit("APK 不存在：%s" % apk)
 
     template = TEMPLATE.read_text(encoding="utf-8")
+    shafa_name, shafa_size, shafa_sha = bundled_shafa(apk)
     values = {
         "__BASE__": a.base.rstrip("/"),
         "__APK__": apk.name,
         "__SZ__": str(apk.stat().st_size),
         "__SHA__": sha256(apk),
         "__VC__": version_code(apk),
+        "__SHAFA__": shafa_name,
+        "__SHAFA_SZ__": str(shafa_size),
+        "__SHAFA_SHA__": shafa_sha,
     }
     for key, value in values.items():
         template = template.replace(key, value)
@@ -75,6 +96,7 @@ def main() -> None:
     print("APK    : %s (%d B, vc=%s)" % (apk.name, apk.stat().st_size, values["__VC__"]))
     print("SHA256 : %s" % values["__SHA__"])
     print("BASE   : %s" % values["__BASE__"])
+    print("沙发管家: %s (%s B)" % (values["__SHAFA__"] or "未内置", values["__SHAFA_SZ__"]))
     print("install: %s" % out)
     print()
     print("车机控制台两条命令：")

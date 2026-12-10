@@ -204,6 +204,11 @@ func (h *Hub) Add(src string) (File, error) {
 	h.err = ""
 	h.mu.Unlock()
 
+	if strings.HasSuffix(lower, ".apk") {
+		// 随包内置的沙发管家先释放到服务根（车机装完助手后由 install.sh 一起装）
+		h.extractBundled(dst)
+	}
+
 	file, err := h.describe(dst)
 	if err != nil {
 		return File{}, err
@@ -315,26 +320,89 @@ func sha256File(path string) (string, error) {
 // errNoAPK 表示服务根里还没有 APK（此时不该有 install.sh）。
 var errNoAPK = errors.New("服务根里还没有 APK：先把 APK 拖进窗口")
 
-// installAPK 返回服务根里"最新加入的那个 APK"——install.sh 只针对它生成。
+// AssistantPackage 是车上那把应用的包名（身份铁律）。
+const AssistantPackage = "com.autoai.appstore"
+
+// ShafaPackage 是随包内置的沙发管家。
+const ShafaPackage = "com.shafa.markethd"
+
+// extractBundled 把 APK 里 assets/bundled-apks/*.apk 释放到服务根（同名同大小则跳过）。
+func (h *Hub) extractBundled(apkPath string) []string {
+	archive, err := zip.OpenReader(apkPath)
+	if err != nil {
+		return nil
+	}
+	defer archive.Close()
+	root := h.Root()
+	var out []string
+	for _, entry := range archive.File {
+		if !strings.HasPrefix(entry.Name, "assets/bundled-apks/") ||
+			!strings.HasSuffix(strings.ToLower(entry.Name), ".apk") {
+			continue
+		}
+		name := filepath.Base(entry.Name)
+		dst := filepath.Join(root, name)
+		if info, statErr := os.Stat(dst); statErr == nil && uint64(info.Size()) == entry.UncompressedSize64 {
+			out = append(out, name)
+			continue
+		}
+		reader, openErr := entry.Open()
+		if openErr != nil {
+			continue
+		}
+		target, createErr := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+		if createErr != nil {
+			reader.Close()
+			continue
+		}
+		_, copyErr := io.Copy(target, reader)
+		target.Close()
+		reader.Close()
+		if copyErr == nil {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// installAPK 返回 install.sh 要装的那个包：优先包名 = com.autoai.appstore，其次最新。
 func (h *Hub) installAPK() (File, error) {
 	files, err := h.Files()
 	if err != nil {
 		return File{}, err
 	}
-	var best File
-	found := false
+	var newest File
+	found, assistant := false, false
 	for _, f := range files {
 		if !f.IsAPK {
 			continue
 		}
-		if !found || f.ModTime > best.ModTime {
-			best, found = f, true
+		if f.Package == AssistantPackage {
+			return f, nil
+		}
+		if !found || f.ModTime > newest.ModTime {
+			newest, found = f, true
 		}
 	}
+	_ = assistant
 	if !found {
 		return File{}, errNoAPK
 	}
-	return best, nil
+	return newest, nil
+}
+
+// bundledShafa 返回服务根里随包释放出来的沙发管家（没有就返回空）。
+func (h *Hub) bundledShafa() (File, bool) {
+	files, err := h.Files()
+	if err != nil {
+		return File{}, false
+	}
+	for _, f := range files {
+		if f.IsAPK && f.Package == ShafaPackage {
+			return f, true
+		}
+	}
+	return File{}, false
 }
 
 // Files 列出服务根里的可下载文件（新的在前）。
@@ -420,6 +488,10 @@ func (h *Hub) RenderInstall(base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	shafaName, shafaSize, shafaSHA := "", "0", ""
+	if shafa, ok := h.bundledShafa(); ok {
+		shafaName, shafaSize, shafaSHA = shafa.Name, strconv.FormatInt(shafa.Size, 10), shafa.SHA256
+	}
 	text := string(template)
 	replacer := strings.NewReplacer(
 		"__BASE__", strings.TrimRight(base, "/"),
@@ -427,6 +499,9 @@ func (h *Hub) RenderInstall(base string) (string, error) {
 		"__SZ__", strconv.FormatInt(apk.Size, 10),
 		"__SHA__", apk.SHA256,
 		"__VC__", strconv.Itoa(apk.VersionCode),
+		"__SHAFA__", shafaName,
+		"__SHAFA_SZ__", shafaSize,
+		"__SHAFA_SHA__", shafaSHA,
 	)
 	text = replacer.Replace(text)
 	if strings.Contains(text, "__") {
@@ -451,6 +526,10 @@ func (h *Hub) SyncInstall() error {
 	base := h.Base()
 	if base == "" {
 		return nil // 服务还没起，等 Start() 再来一次
+	}
+	// 自愈：服务根里已有助手 APK 但内置沙发管家还没释放（例如上次异常退出）→ 补一次
+	if apk, err := h.installAPK(); err == nil {
+		h.extractBundled(filepath.Join(h.Root(), apk.Name))
 	}
 	text, err := h.RenderInstall(base)
 	if err != nil {

@@ -110,6 +110,53 @@ else
     log "WSS_SKIP: pm grant 失败（装包没成功？或权限未被声明）"
 fi
 
+# ---- 5.5 沙发管家（随包内置，助手装完立刻一起装 + 授装权）-------------------
+# 沙发管家 apk 就在助手的 assets/bundled-apks/ 里：桌面端把它释放到服务根，
+# 所以这里只需要下载 + 装 + appops 授 REQUEST_INSTALL_PACKAGES（不依赖车机解压工具）。
+SHAFA="__SHAFA__"
+SHAFA_SZ=__SHAFA_SZ__
+SHAFA_SHA="__SHAFA_SHA__"
+if [ -n "$SHAFA" ]; then
+    log "-- shafa --"
+    DST2="/sdcard/c2/$SHAFA"
+    curl -m 900 -s -o "$DST2" "$BASE/f/$SHAFA"
+    GOT2=$(stat -c %s "$DST2" 2>/dev/null)
+    if [ "$GOT2" != "$SHAFA_SZ" ]; then
+        log "SHAFA_SIZE_BAD: got ${GOT2:-0} want $SHAFA_SZ"
+    else
+        if [ "$HAS_SHA" = 1 ]; then
+            SUM2=$(sha256sum "$DST2" 2>/dev/null | cut -d' ' -f1)
+            if [ "$SUM2" != "$SHAFA_SHA" ]; then
+                log "SHAFA_SHA_BAD"
+                rm -f "$DST2"
+            fi
+        fi
+        SID2=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
+        if [ -n "$SID2" ]; then
+            if cat "$DST2" | pm install-write -S "$SHAFA_SZ" "$SID2" base - >> "$L" 2>&1; then
+                pm install-commit "$SID2" >> "$L" 2>&1
+                log "SHAFA_INSTALL_RC=$?"
+            else
+                pm install-abandon "$SID2" 2>/dev/null
+                log "SHAFA_WRITE_FAIL"
+            fi
+        else
+            log "SHAFA_CREATE_FAIL"
+        fi
+        # 装权：先 get 再 set（本 ROM 上 appops set 即使值不变也广播，会杀进程）
+        AO=$(appops get com.shafa.markethd REQUEST_INSTALL_PACKAGES 2>/dev/null)
+        case "$AO" in
+            *allow*) log "SHAFA_APPOP_ALREADY: $AO" ;;
+            *)
+                if appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow 2>/dev/null; then
+                    log "SHAFA_APPOP_OK"
+                else
+                    log "SHAFA_APPOP_SKIP: 沙发没装上？"
+                fi ;;
+        esac
+    fi
+fi
+
 # ---- 6. 打开助手 -----------------------------------------------------------
 if am start -n "$ACT" >/dev/null 2>&1; then log "OPEN_OK"; else log "OPEN_FAIL"; fi
 
