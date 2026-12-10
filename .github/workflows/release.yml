@@ -13,6 +13,13 @@ on:
   push:
     branches: [main]
     tags: ['v*', 'code*']
+    # 纯文档改动不触发构建：否则每改一次 README 就重打一遍三件套，
+    # Release 里的 sha 全变、之前发出去的校验和对不上。
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
   workflow_dispatch:
     inputs:
       release:
