@@ -1,0 +1,11 @@
+name: _probe_macos
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-15, macos-latest, macos-13]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - run: sw_vers; uname -m
