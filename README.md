@@ -67,7 +67,7 @@ python3 tools/check_constants.py     # 13 项常量对账，必须全绿
 ## 目录
 
 ```
-lite-apk/       AndroidManifest.xml · src/(11 java) · res/ · assets/{orbs,scripts} · build.py
+lite-apk/       AndroidManifest.xml · src/(9 java, 1,746 行) · res/ · assets/{orbs,scripts} · build.py
 desktop/        桌面端（Go + Wails，M4）
 tools/          install.sh.tmpl · make_install.py · check_constants.py
 docs/           PLAN.md（方案 v0.3）
