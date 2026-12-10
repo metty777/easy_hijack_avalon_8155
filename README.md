@@ -25,7 +25,7 @@
 | M3 | 原厂白名单（15min 重放 / 安装触发 / 手动页） | ✅ 同批 |
 | M4 | 桌面端 + 三端产物 + CI | ✅ 本机 universal `.app` 端到端已验证；CI 出 Windows/macOS zip |
 
-**当前产物**：`dist/AvalonLite-1.0-code100.apk`（10232757 B · sha256 `a3f96aa7…` · vc100 · 7 权限 · 6 组件 · 12 个源文件 2,437 行 · 内含 `assets/bundled-apks/shafa-hd-4.9.92.apk`）
+**当前产物**：`dist/AvalonLite-1.0-code100.apk`（10232757 B · sha256 `65736ead…` · vc100 · 7 权限 · 6 组件 · 12 个源文件 2,437 行 · 内含 `assets/bundled-apks/shafa-hd-4.9.92.apk`）
 **桌面端**：`desktop/build/bin/easy_hijack.app`（universal，ad-hoc 签名，本机起服务 + 拉 install.sh 验证通过）
 
 ## 构建

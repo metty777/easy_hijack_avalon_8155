@@ -8,6 +8,13 @@
 #   想换服务器地址（不改文件）：sh /sdcard/c2/install.sh http://<PC-IP>:8090
 #   本脚本不依赖 root：控制台本身以 uid1000 运行，pm install / pm grant 都够用。
 #   全流程写 /sdcard/c2/install.log（纯 ASCII），末尾 cat 一次给结论。
+#
+#   本脚本负责的三处授予，每处都带「回读」，不拿命令返回码当成功：
+#     ① WRITE_SECURE_SETTINGS —— pm grant（signature 级，只有 pm grant 能给）
+#     ② 沙发管家装权         —— appops set REQUEST_INSTALL_PACKAGES allow
+#     ③ 其余普通权限         —— targetSdk 22 安装即授，无需任何动作
+#   不负责的：无障碍服务（不是权限，是 secure 设置；本 ROM uid1000 下 settings put 会 NPE，
+#   只能由持钥的助手自己写 —— install 完成打开助手时首启自写）。
 # ============================================================================
 BASE="__BASE__"
 APK="__APK__"
@@ -18,6 +25,7 @@ PKG="com.autoai.appstore"
 ACT="$PKG/cn.metty.avalon.MainActivity"
 L=/sdcard/c2/install.log
 DST="/sdcard/c2/$APK"
+FAIL=""
 
 exec 2>&1
 mkdir -p /sdcard/c2 2>/dev/null
@@ -65,12 +73,12 @@ if [ "$GOT" != "$SZ" ]; then
 fi
 log "SIZE_OK"
 
-# ---- 2. sha256（有才算，无则明告跳过）--------------------------------------
+# ---- 2. sha256 -------------------------------------------------------------
 if [ "$HAS_SHA" = 1 ]; then
     SUM=$(sha256sum "$DST" 2>/dev/null | cut -d' ' -f1)
     log "sha=$SUM"
     if [ "$SUM" != "$SHA" ]; then
-        log "SHA_BAD: 下载内容与预期不符（电脑端是不是换了包？重新生成 install.sh）"
+        log "SHA_BAD: 下载内容与预期不符（电脑端换了包？重新生成 install.sh）"
         rm -f "$DST"
         cat "$L"
         exit 1
@@ -90,7 +98,12 @@ fi
 log "SID=$SID"
 if cat "$DST" | pm install-write -S "$SZ" "$SID" base - >> "$L" 2>&1; then
     pm install-commit "$SID" >> "$L" 2>&1
-    log "commit_rc=$?"
+    RC=$?
+    log "commit_rc=$RC"
+    if [ "$RC" != 0 ]; then
+        log "INSTALL_FAIL: install-commit 非 0（签名不符/降级/空间不足？看下面版本回读）"
+        FAIL="${FAIL}INSTALL "
+    fi
 else
     pm install-abandon "$SID" 2>/dev/null
     log "WRITE_FAIL"
@@ -98,39 +111,68 @@ else
     exit 1
 fi
 
-# ---- 4. 版本回读 -----------------------------------------------------------
+# ---- 4. 版本回读（装没装上以这里为准）--------------------------------------
 VCGET=$(dumpsys package "$PKG" 2>/dev/null | grep -oE 'versionCode=[0-9]+' | head -1 | grep -oE '[0-9]+')
 log "installed versionCode=${VCGET:-none}"
-if [ "$VCGET" = "$VC" ]; then log "VC_OK"; else log "VC_BAD: got ${VCGET:-none} want $VC"; fi
-
-# ---- 5. 钥匙（一次性，永久）------------------------------------------------
-if pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; then
-    log "WSS_OK: WRITE_SECURE_SETTINGS granted（无障碍自开链的前提）"
+if [ "$VCGET" = "$VC" ]; then
+    log "VC_OK"
 else
-    log "WSS_SKIP: pm grant 失败（装包没成功？或权限未被声明）"
+    log "VC_BAD: got ${VCGET:-none} want $VC（安装没生效，后面授权必然失败）"
+    FAIL="${FAIL}VC "
+fi
+
+# ---- 5. 钥匙：WRITE_SECURE_SETTINGS（signature 级，只能 pm grant）---------
+# 授予失败只有三种原因：① 包没装上；② manifest 没声明；③ 调用者没这个权限。
+# 因此做「重试一次 + dumpsys 回读」，不以 pm grant 返回码为准。
+GRANTED=0
+if command -v pm >/dev/null 2>&1; then
+    pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null
+    log "grant_rc=$?"
+    sleep 1
+    if ! dumpsys package "$PKG" 2>/dev/null | grep -q 'WRITE_SECURE_SETTINGS: granted=true'; then
+        log "grant 第 1 次未见 granted=true，重试一次"
+        pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null
+        log "grant_retry_rc=$?"
+        sleep 1
+    fi
+    if dumpsys package "$PKG" 2>/dev/null | grep -q 'WRITE_SECURE_SETTINGS: granted=true'; then
+        GRANTED=1
+        log "WSS_OK: WRITE_SECURE_SETTINGS granted=true（回读确认）"
+    else
+        log "WSS_BAD: 回读仍不是 granted=true"
+        log "  dumpsys 摘要：$(dumpsys package "$PKG" 2>/dev/null | grep 'WRITE_SECURE_SETTINGS' | head -3 | tr '\n' '|')"
+        FAIL="${FAIL}WSS "
+    fi
+else
+    log "WSS_BAD: 这个 shell 里没有 pm 命令"
+    FAIL="${FAIL}WSS "
 fi
 
 # ---- 5.5 沙发管家（随包内置，助手装完立刻一起装 + 授装权）-------------------
-# 沙发管家 apk 就在助手的 assets/bundled-apks/ 里：桌面端把它释放到服务根，
-# 所以这里只需要下载 + 装 + appops 授 REQUEST_INSTALL_PACKAGES（不依赖车机解压工具）。
+# 沙发包就在助手的 assets/bundled-apks/ 里：桌面端释放到服务根，这里只下载+装+授权。
 SHAFA="__SHAFA__"
 SHAFA_SZ=__SHAFA_SZ__
 SHAFA_SHA="__SHAFA_SHA__"
+SHAFA_STATE="skip"
 if [ -n "$SHAFA" ]; then
     log "-- shafa --"
     DST2="/sdcard/c2/$SHAFA"
+    VERIFIED=1
     curl -m 900 -s -o "$DST2" "$BASE/f/$SHAFA"
     GOT2=$(stat -c %s "$DST2" 2>/dev/null)
     if [ "$GOT2" != "$SHAFA_SZ" ]; then
         log "SHAFA_SIZE_BAD: got ${GOT2:-0} want $SHAFA_SZ"
+        VERIFIED=0
     else
         if [ "$HAS_SHA" = 1 ]; then
             SUM2=$(sha256sum "$DST2" 2>/dev/null | cut -d' ' -f1)
             if [ "$SUM2" != "$SHAFA_SHA" ]; then
-                log "SHAFA_SHA_BAD"
-                rm -f "$DST2"
+                log "SHAFA_SHA_BAD: 校验不符，跳过安装"
+                VERIFIED=0
             fi
         fi
+    fi
+    if [ "$VERIFIED" = 1 ]; then
         SID2=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
         if [ -n "$SID2" ]; then
             if cat "$DST2" | pm install-write -S "$SHAFA_SZ" "$SID2" base - >> "$L" 2>&1; then
@@ -143,26 +185,57 @@ if [ -n "$SHAFA" ]; then
         else
             log "SHAFA_CREATE_FAIL"
         fi
-        # 装权：先 get 再 set（本 ROM 上 appops set 即使值不变也广播，会杀进程）
+        SVN=$(dumpsys package com.shafa.markethd 2>/dev/null | grep -oE 'versionName=[^ ]+' | head -1)
+        if [ -n "$SVN" ]; then
+            SHAFA_STATE="installed"
+            log "SHAFA_INSTALLED: $SVN"
+        else
+            SHAFA_STATE="absent"
+            log "SHAFA_ABSENT: 装完回读不到沙发管家"
+        fi
         AO=$(appops get com.shafa.markethd REQUEST_INSTALL_PACKAGES 2>/dev/null)
         case "$AO" in
-            *allow*) log "SHAFA_APPOP_ALREADY: $AO" ;;
+            *allow*)
+                log "SHAFA_APPOP_ALREADY: $AO"
+                SHAFA_STATE="$SHAFA_STATE+appop" ;;
             *)
-                if appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow 2>/dev/null; then
-                    log "SHAFA_APPOP_OK"
-                else
-                    log "SHAFA_APPOP_SKIP: 沙发没装上？"
-                fi ;;
+                appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow 2>/dev/null
+                log "appops_rc=$?"
+                AO=$(appops get com.shafa.markethd REQUEST_INSTALL_PACKAGES 2>/dev/null)
+                case "$AO" in
+                    *allow*)
+                        log "SHAFA_APPOP_OK: $AO"
+                        SHAFA_STATE="$SHAFA_STATE+appop" ;;
+                    *)
+                        log "SHAFA_APPOP_BAD: 回读仍是 ${AO:-空}（沙发可能没装上）" ;;
+                esac ;;
         esac
+    else
+        SHAFA_STATE="unverified"
+        log "SHAFA_SKIP_INSTALL: 文件没通过校验，未安装"
     fi
 else
-    log "SHAFA_SKIP: 服务根里没有沙发管家（可选：在桌面端把它一起拖进来即可自动装）"
+    log "SHAFA_SKIP: 本包没有内置沙发管家（可选）"
 fi
 
-# ---- 6. 打开助手 -----------------------------------------------------------
-if am start -n "$ACT" >/dev/null 2>&1; then log "OPEN_OK"; else log "OPEN_FAIL"; fi
+# ---- 6. 打开助手（首启会自己写无障碍列表）---------------------------------
+if am start -n "$ACT" >/dev/null 2>&1; then
+    log "OPEN_OK"
+else
+    log "OPEN_FAIL: 助手没打开（版本没装上的话必然失败）"
+fi
 
 # ---- 7. 结论 ---------------------------------------------------------------
-log "LITE_OK vc=${VCGET:-?}"
+log "---- summary ----"
+log "vc=${VCGET:-?}/$VC  wss=$GRANTED  shafa=$SHAFA_STATE"
+if [ -z "$FAIL" ]; then
+    log "LITE_OK vc=${VCGET:-?}"
+    log "=== done $(date) ==="
+    cat "$L"
+    exit 0
+fi
+log "LITE_FAIL reason=$FAIL"
+log "  处置：INSTALL/VC → 看上面 install-commit 与 dumpsys；WSS → 先确认 APK 里声明了该权限，再手跑一次 pm grant"
 log "=== done $(date) ==="
 cat "$L"
+exit 1

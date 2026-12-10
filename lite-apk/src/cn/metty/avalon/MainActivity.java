@@ -46,6 +46,14 @@ public class MainActivity extends Activity {
         // 两个常驻服务：悬浮球 + 自动白名单。
         OverlayService.sync(this);
         GuardianService.sync(this);
+        // 首启就把无障碍通道挂上（钥匙是 install.sh 给的）。
+        // 为什么不在 install.sh 里做：无障碍不是权限而是 secure 设置，本 ROM 上 uid1000
+        // 跑 settings put 会抛 checkPackage NPE，只能由持钥的 app 自己写。
+        // 幂等：用户手动关掉的话，下次打开助手会被重新挂回（这就是"自愈"的语义）。
+        if (SelfEnable.secure(this)) {
+            final android.content.Context ctx = this;
+            new Thread(() -> SelfEnable.accessibility(ctx), "avalon-a11y").start();
+        }
     }
 
     // ---------------------------------------------------------------- 两个页面
