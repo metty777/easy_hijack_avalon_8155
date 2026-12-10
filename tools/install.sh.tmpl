@@ -107,17 +107,22 @@ if [ -z "$SID" ]; then
     exit 1
 fi
 log "SID=$SID"
-if cat "$DST" | pm install-write -S "$SZ" "$SID" base - >> "$L" 2>&1; then
-    pm install-commit "$SID" >> "$L" 2>&1
-    RC=$?
-    log "commit_rc=$RC"
-    if [ "$RC" != 0 ]; then
+# ⚠️ 本 ROM 的 SELinux 不允许 system_server 经 binder 接收 /sdcard(FUSE) 上的 fd ——
+#    cmd 系命令（pm/appops/am）一旦把 stdout 重定向到 /sdcard 文件，就会报
+#    "Failure calling service package: Failed transaction"。所以一律 `| cat` 走管道。
+WRITE_RC=0
+{ cat "$DST" | pm install-write -S "$SZ" "$SID" base - || WRITE_RC=$?; } 2>&1 | cat >> "$L"
+if [ "$WRITE_RC" = 0 ]; then
+    COMMIT_RC=0
+    { pm install-commit "$SID" || COMMIT_RC=$?; } 2>&1 | cat >> "$L"
+    log "commit_rc=$COMMIT_RC"
+    if [ "$COMMIT_RC" != 0 ]; then
         log "INSTALL_FAIL: install-commit 非 0（签名不符/降级/空间不足？看下面版本回读）"
         FAIL="${FAIL}INSTALL "
     fi
 else
-    pm install-abandon "$SID" 2>/dev/null
-    log "WRITE_FAIL"
+    { pm install-abandon "$SID"; } 2>/dev/null | cat >/dev/null
+    log "WRITE_FAIL rc=$WRITE_RC"
     cat "$L"
     exit 1
 fi
@@ -137,13 +142,13 @@ fi
 # 因此做「重试一次 + dumpsys 回读」，不以 pm grant 返回码为准。
 GRANTED=0
 if command -v pm >/dev/null 2>&1; then
-    pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null
-    log "grant_rc=$?"
+    { pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS; } 2>/dev/null | cat >/dev/null
+    log "grant_sent"
     sleep 1
     if ! dumpsys package "$PKG" 2>/dev/null | grep -q 'WRITE_SECURE_SETTINGS: granted=true'; then
         log "grant 第 1 次未见 granted=true，重试一次"
-        pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null
-        log "grant_retry_rc=$?"
+        { pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS; } 2>/dev/null | cat >/dev/null
+        log "grant_retry_sent"
         sleep 1
     fi
     if dumpsys package "$PKG" 2>/dev/null | grep -q 'WRITE_SECURE_SETTINGS: granted=true'; then
@@ -188,12 +193,15 @@ if [ -n "$SHAFA" ]; then
     if [ "$VERIFIED" = 1 ]; then
         SID2=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
         if [ -n "$SID2" ]; then
-            if cat "$DST2" | pm install-write -S "$SHAFA_SZ" "$SID2" base - >> "$L" 2>&1; then
-                pm install-commit "$SID2" >> "$L" 2>&1
-                log "SHAFA_INSTALL_RC=$?"
+            WRC=0
+            { cat "$DST2" | pm install-write -S "$SHAFA_SZ" "$SID2" base - || WRC=$?; } 2>&1 | cat >> "$L"
+            if [ "$WRC" = 0 ]; then
+                CRC=0
+                { pm install-commit "$SID2" || CRC=$?; } 2>&1 | cat >> "$L"
+                log "SHAFA_INSTALL_RC=$CRC"
             else
-                pm install-abandon "$SID2" 2>/dev/null
-                log "SHAFA_WRITE_FAIL"
+                { pm install-abandon "$SID2"; } 2>/dev/null | cat >/dev/null
+                log "SHAFA_WRITE_FAIL rc=$WRC"
             fi
         else
             log "SHAFA_CREATE_FAIL"
@@ -212,8 +220,8 @@ if [ -n "$SHAFA" ]; then
                 log "SHAFA_APPOP_ALREADY: $AO"
                 SHAFA_STATE="$SHAFA_STATE+appop" ;;
             *)
-                appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow 2>/dev/null
-                log "appops_rc=$?"
+                { appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow; } 2>/dev/null | cat >/dev/null
+                log "appops_sent"
                 AO=$(appops get com.shafa.markethd REQUEST_INSTALL_PACKAGES 2>/dev/null)
                 case "$AO" in
                     *allow*)

@@ -147,6 +147,7 @@ sh /sdcard/install.sh
 | 提示「无障碍开关是开的但系统没挂上」 | 升级/重装后系统没重连无障碍服务 | 再点一次按钮 1（它会自动重挂）；或跑 `settings get secure enabled_accessibility_services` 看里面有没有 `cn.metty.avalon.AutoService` |
 | 悬浮球不见了 | 悬浮窗权限被关 / 服务被杀 | 控制台跑 `appops set com.autoai.appstore SYSTEM_ALERT_WINDOW allow`，再打开一次助手 |
 | 状态行「应用白名单 · 不可用」 | 找不到原厂管家 `com.desaysv.vehiclemonitor` | 控制台跑 `dumpsys package com.desaysv.vehiclemonitor \| head -5` 确认服务在 |
+| **`cmd failure calling service package: Failed transaction 2147483636`** | 本 ROM 的 SELinux 不允许 system_server 经 binder 接收 `/sdcard`（FUSE）上的文件描述符；`pm` / `appops` / `am` 这类命令的输出一旦被重定向到 `/sdcard` 文件就必现 | 用 vc100 的 `install.sh`（已把所有 `cmd` 系命令改成走管道）；自己手敲命令时也别 `pm ... >> /sdcard/xxx`，要写成 `pm ... \| cat` |
 | `curl: (23) Failed writing body` / 报错里带 `install.sh` 写不进去 | 车机上 `/sdcard/c2` 这个目录**还不存在**（新车常见） | 别存到 `/sdcard/c2/`，改成存到 `/sdcard/install.sh` 再 `sh /sdcard/install.sh`（脚本自己会建 `/sdcard/c2`） |
 | 脚本报 `SIZE_BAD` / `SHA_BAD` | 下载不完整，或电脑端换过包而脚本没重生成 | 回电脑端重新下 `install.sh`（它是现算的），再重跑两条命令 |
 | 车机 `curl` 连不上电脑 | 不在同一局域网 / 防火墙拦了 | 车机换个热点；电脑防火墙放行 8090；命令里的 IP 换成窗口显示的那个 |
