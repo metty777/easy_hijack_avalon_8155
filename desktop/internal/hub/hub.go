@@ -103,6 +103,8 @@ func (h *Hub) SetBaseIP(ip string) {
 	h.mu.Lock()
 	h.baseIP = strings.TrimSpace(ip)
 	h.mu.Unlock()
+	// 选了新 IP → 重写 install.sh
+	_ = h.SyncInstall()
 }
 
 // Start 在 [port, port+9] 里找第一个可用端口并起服务；返回实际端口。
@@ -140,6 +142,8 @@ func (h *Hub) Start(port int) (int, error) {
 				h.mu.Unlock()
 			}
 		}()
+		// 端口变了 → install.sh 里的 BASE 也得跟着变
+		_ = h.SyncInstall()
 		return candidate, nil
 	}
 	h.mu.Lock()
@@ -199,7 +203,24 @@ func (h *Hub) Add(src string) (File, error) {
 	h.last = "已加入 " + name
 	h.err = ""
 	h.mu.Unlock()
-	return h.describe(dst)
+
+	file, err := h.describe(dst)
+	if err != nil {
+		return File{}, err
+	}
+	if file.IsAPK {
+		// 上传即生成：把 install.sh 按模板渲染好放进服务根目录（磁盘上就是真文件）
+		if err := h.SyncInstall(); err != nil {
+			h.mu.Lock()
+			h.err = "install.sh 生成失败：" + err.Error()
+			h.mu.Unlock()
+		} else {
+			h.mu.Lock()
+			h.last = "已加入 " + name + "，并生成 install.sh"
+			h.mu.Unlock()
+		}
+	}
+	return file, nil
 }
 
 func copyFile(src, dst string) error {
@@ -291,6 +312,9 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
+// errNoAPK 表示服务根里还没有 APK（此时不该有 install.sh）。
+var errNoAPK = errors.New("服务根里还没有 APK：先把 APK 拖进窗口")
+
 // installAPK 返回服务根里"最新加入的那个 APK"——install.sh 只针对它生成。
 func (h *Hub) installAPK() (File, error) {
 	files, err := h.Files()
@@ -308,7 +332,7 @@ func (h *Hub) installAPK() (File, error) {
 		}
 	}
 	if !found {
-		return File{}, errors.New("服务根里还没有 APK：先把 APK 拖进窗口")
+		return File{}, errNoAPK
 	}
 	return best, nil
 }
@@ -411,6 +435,39 @@ func (h *Hub) RenderInstall(base string) (string, error) {
 	return text, nil
 }
 
+// InstallName 是自动生成进服务根的那个文件名。
+const InstallName = "install.sh"
+
+// InstallPath 返回服务根里 install.sh 的绝对路径。
+func (h *Hub) InstallPath() string {
+	return filepath.Join(h.Root(), InstallName)
+}
+
+// SyncInstall 按当前 APK + 当前 BASE 重新渲染 install.sh 并写进服务根目录。
+//
+// 这是「上传即生成」的落点：Add() 收下 APK、Start() 拿到端口、SetBaseIP() 换了地址，
+// 三处都会调它，所以磁盘上那份永远与当前服务面一致；车机 curl /install.sh 拿到的就是它。
+func (h *Hub) SyncInstall() error {
+	base := h.Base()
+	if base == "" {
+		return nil // 服务还没起，等 Start() 再来一次
+	}
+	text, err := h.RenderInstall(base)
+	if err != nil {
+		// 没有 APK：清掉可能过期的旧文件，别让车机装到上一个包
+		if errors.Is(err, errNoAPK) {
+			_ = os.Remove(h.InstallPath())
+		}
+		return err
+	}
+	path := h.InstallPath()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // State 组装前端要的全部状态。
 func (h *Hub) State() State {
 	h.mu.Lock()
@@ -453,14 +510,20 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(payload)
 		return
 	case path == "/install.sh":
-		text, err := h.RenderInstall("")
+		// 服务根里那份就是唯一真源（Add/Start/SetBaseIP 都会重写它）；
+		// 万一还没生成（例如有人手工删了），现算一份兜底。
+		body, err := os.ReadFile(h.InstallPath())
 		if err != nil {
-			http.Error(w, err.Error()+"\n", http.StatusNotFound)
-			return
+			text, renderErr := h.RenderInstall("")
+			if renderErr != nil {
+				http.Error(w, renderErr.Error()+"\n", http.StatusNotFound)
+				return
+			}
+			body = []byte(text)
 		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(text))
+		_, _ = w.Write(body)
 		return
 	case strings.HasPrefix(path, "/f/"):
 		name := filepath.Base(strings.TrimPrefix(path, "/f/"))

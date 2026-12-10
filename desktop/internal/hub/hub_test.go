@@ -1,10 +1,12 @@
 package hub
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -117,6 +119,70 @@ func TestAddBacksUpExisting(t *testing.T) {
 	if backups == 0 {
 		t.Fatal("同名覆盖前没有备份")
 	}
+}
+
+func TestAddWritesInstallShIntoRoot(t *testing.T) {
+	root := t.TempDir()
+	h, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := h.Start(18110)
+	if err != nil {
+		t.Skipf("端口不可用：%v", err)
+	}
+	defer h.Stop()
+
+	file, err := h.Add(testAPK(t))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	// 上传即生成：服务根里必须出现 install.sh，且内容与当前 APK/BASE 一致
+	path := filepath.Join(root, "install.sh")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("没有生成 %s：%v", path, err)
+	}
+	text := string(data)
+	if !strings.Contains(text, `APK="`+file.Name+`"`) {
+		t.Errorf("install.sh 里没有当前 APK 名")
+	}
+	if !strings.Contains(text, file.SHA256) {
+		t.Errorf("install.sh 里没有当前 sha256")
+	}
+	if !strings.Contains(text, ":"+strconv.Itoa(port)) {
+		t.Errorf("install.sh 的 BASE 没带上当前端口 %d", port)
+	}
+	if !strings.Contains(text, `VC=100`) {
+		t.Errorf("install.sh 里没有 versionCode")
+	}
+
+	// 换 IP 要重写文件
+	h.SetBaseIP("10.9.8.7")
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), "http://10.9.8.7:"+strconv.Itoa(port)) {
+		t.Errorf("换 IP 后 install.sh 没跟着重写：%s", firstLine(string(data)))
+	}
+
+	// /install.sh 必须与磁盘文件逐字一致
+	server := httptest.NewServer(h)
+	defer server.Close()
+	resp, err := http.Get(server.URL + "/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != string(data) {
+		t.Errorf("/install.sh 与磁盘文件不一致")
+	}
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 func TestHTTPRoutes(t *testing.T) {

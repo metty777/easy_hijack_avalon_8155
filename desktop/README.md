@@ -1,7 +1,14 @@
 # desktop —— easy_hijack 分发器（Go + Wails v2）
 
-单窗口桌面应用：启动即在 **8090**（自动顺延）起一个只面向局域网的 HTTP 服务，
-把 APK 拖进窗口即刻可下载，并按模板现算生成 `install.sh`（车机控制台 `curl` 拉取后执行）。
+单窗口桌面应用：启动即在 **8090**（自动顺延）起一个只面向局域网的 HTTP 服务。
+**把 APK 拖进窗口 → 立刻按模板生成 `install.sh` 写进服务根目录**，车机控制台 `curl` 拉取后执行即可。
+
+生成时机（三处，保持磁盘那份永远与当前服务面一致）：
+1. `Add()` 收下 APK（拖拽/选择文件）；
+2. `Start()` 拿到实际端口（端口顺延后 BASE 要跟着变）；
+3. `SetBaseIP()` 换了局域网 IP。
+
+服务根里没有 APK 时，`install.sh` 会被删掉 —— 绝不让车机装到上一个包。
 
 ## 为什么是 Go + Wails，不是 Electron
 
@@ -32,7 +39,7 @@ desktop/
 |---|---|---|
 | GET | `/` `/api/state` | 状态 JSON（端口、IP 列表、文件台账、install 地址） |
 | GET | `/healthz` | 存活探针，返回 `ok` |
-| GET | `/install.sh` | 按当前服务根里**最新加入的 APK**现算生成（换 IP/换包不用改文件） |
+| GET | `/install.sh` | 直接读服务根里的 `install.sh`（上传即生成；文件被删则现算兜底） |
 | GET | `/f/<name>` | 下载（`http.ServeFile`，支持 Range） |
 
 无鉴权——定位是局域网一次性装机工具；只监听、不主动连车。
@@ -79,7 +86,7 @@ go test ./... -count=1
 
 | | Windows x64 | macOS universal（arm64+x64 一个包） |
 |---|---|---|
-| 产物 | `easy_hijack.exe`（单文件，无安装器） | `easy_hijack.app` → zip |
+| 产物 | `easy_hijack.exe`（单文件，无安装器、无压缩包） | `easy_hijack.app` + `easy_hijack-macos-universal.dmg`（Release 只发 dmg） |
 | 签名 | **不签**（接受 SmartScreen「更多信息→仍要运行」） | 默认 **ad-hoc**；有证书时脚本自动用 Developer ID |
 | 公证 | 不做 | 可选，见下 |
 | 首次运行 | 解压即用；Windows Defender 弹窗勾「专用网络」 | 右键→打开，或 `xattr -dr com.apple.quarantine easy_hijack.app`；系统防火墙弹「允许接受传入连接」→ 允许 |

@@ -1,16 +1,19 @@
 name: build-desktop
 
-# 桌面分发器：Windows x64 用 wails CLI（要 WebView2 loader 与 exe 资源），
-# macOS 用 tools/build_macos_app.sh（自己组装 .app，绕开 wails CLI 在新版 Go 上的坑）。
+# 桌面分发器 —— 自动构建 + 直接发 Release（仓库里只放源码，二进制只进 Release）
+#   macOS：universal（arm64+x64）→ 出 .dmg（不压缩成 zip，dmg 里就是 .app + Applications 软链）
+#   Windows x64 → 出裸 .exe（单文件，无安装器、无 zip）
+# 触发：push 到 main（自动）、v* tag、手动。
 on:
+  push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       release:
-        description: '是否创建 Release（默认否）'
+        description: '是否强制创建/刷新 Release（默认否）'
         required: false
         default: 'false'
-  push:
-    tags: ['v*']
 
 permissions:
   contents: write
@@ -21,7 +24,7 @@ concurrency:
 
 jobs:
   macos:
-    name: macos-universal
+    name: macos-universal-dmg
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +41,7 @@ jobs:
           go vet ./...
           go test ./... -count=1
 
-      - name: 构建 universal .app（ad-hoc 签名）
+      - name: 构建 universal .app + .dmg（ad-hoc 签名）
         env:
           CGO_LDFLAGS: -framework UniformTypeIdentifiers
           MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -57,28 +60,29 @@ jobs:
             if curl -fsS -m 2 http://127.0.0.1:8090/healthz >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8090/healthz
-          curl -fsS http://127.0.0.1:8090/api/state | head -c 400; echo
-          if [ -n "$APK" ]; then curl -fsS http://127.0.0.1:8090/install.sh | head -3; fi
+          echo "healthz: $(curl -fsS http://127.0.0.1:8090/healthz)"
+          curl -fsS http://127.0.0.1:8090/api/state | head -c 300; echo
+          if [ -n "$APK" ]; then echo "install.sh 首行: $(curl -fsS http://127.0.0.1:8090/install.sh | head -1)"; fi
           kill "$APP_PID"
 
-      - name: 打 zip
+      - name: 校验 DMG 可挂载
         run: |
           set -euo pipefail
-          cd desktop/build/bin
-          ditto -c -k --keepParent easy_hijack.app easy_hijack-macos-universal.zip
-          shasum -a 256 easy_hijack-macos-universal.zip | tee SHA256SUMS-macos.txt
+          hdiutil attach -nobrowse -quiet desktop/build/bin/easy_hijack-macos-universal.dmg
+          ls "/Volumes/Avalon 精简版分发器"
+          test -d "/Volumes/Avalon 精简版分发器/easy_hijack.app"
+          hdiutil detach -quiet "/Volumes/Avalon 精简版分发器"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-universal
+          name: macos-dmg
           if-no-files-found: error
           path: |
-            desktop/build/bin/easy_hijack-macos-universal.zip
+            desktop/build/bin/easy_hijack-macos-universal.dmg
             desktop/build/bin/SHA256SUMS-macos.txt
 
   windows:
-    name: windows-x64
+    name: windows-x64-exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,25 +108,47 @@ jobs:
         run: |
           $env:PATH = "$env:USERPROFILE\go\bin;$env:PATH"
           wails build -platform windows/amd64 -clean
-          Get-ChildItem build\bin
+          Get-ChildItem build\bin | Format-Table Name,Length
         shell: pwsh
 
-      - name: 打 zip + 校验和
+      - name: 冒烟（起 exe + 拉 healthz）
+        working-directory: desktop
         run: |
-          Compress-Archive -Path desktop\build\bin\easy_hijack.exe -DestinationPath desktop\build\bin\easy_hijack-windows-x64.zip -Force
-          Get-FileHash desktop\build\bin\easy_hijack-windows-x64.zip -Algorithm SHA256 | Format-List
+          $exe = Resolve-Path "build\bin\easy_hijack.exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 25; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8090/healthz
+              if ($r.StatusCode -eq 200) { $ok = $true; Write-Host "healthz: $($r.Content.Trim())"; break }
+            } catch { }
+          }
+          if (-not $ok) { Get-Process easy_hijack -ErrorAction SilentlyContinue | Stop-Process -Force; throw "服务没起来" }
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8090/api/state | Select-Object -ExpandProperty Content
+          Stop-Process -Id $proc.Id -Force
+        shell: pwsh
+
+      - name: 校验和
+        working-directory: desktop\build\bin
+        run: |
+          $hash = (Get-FileHash easy_hijack.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  easy_hijack.exe" | Out-File -Encoding ascii -NoNewline SHA256SUMS-windows.txt
+          Get-Content SHA256SUMS-windows.txt
         shell: pwsh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64
+          name: windows-exe
           if-no-files-found: error
-          path: desktop/build/bin/easy_hijack-windows-x64.zip
+          path: |
+            desktop/build/bin/easy_hijack.exe
+            desktop/build/bin/SHA256SUMS-windows.txt
 
   release:
     name: release
     needs: [macos, windows]
-    if: github.ref_type == 'tag' || inputs.release == 'true'
+    if: github.ref_type == 'tag' || github.ref_name == 'main' || inputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -132,17 +158,38 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: 创建/更新 Release
+      - name: 创建/刷新 Release（资产：.dmg + .exe，无压缩包）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_REF: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          TAG="${INPUT_REF:-desktop-latest}"
-          ls -l dist
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            TITLE="桌面分发器 $TAG"
+            LATEST=true
+          else
+            TAG="desktop-latest"
+            TITLE="桌面分发器（最新构建）"
+            LATEST=false
+          fi
+          ls -lR dist | head -40
+          DMG="$(find dist -name '*.dmg' | head -1)"
+          EXE="$(find dist -name '*.exe' | head -1)"
+          SUMS_MAC="$(find dist -name 'SHA256SUMS-macos.txt' | head -1)"
+          SUMS_WIN="$(find dist -name 'SHA256SUMS-windows.txt' | head -1)"
+          test -n "$DMG" && test -n "$EXE"
+          {
+            echo "### 资产"
+            echo "- easy_hijack-macos-universal.dmg —— macOS universal（arm64+x64），ad-hoc 签名"
+            echo "- easy_hijack.exe —— Windows x64 单文件，未签名（SmartScreen 选「更多信息→仍要运行」）"
+            echo
+            echo "构建日志：$RUN_URL"
+          } > /tmp/notes.md
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "桌面分发器 $TAG" \
-                 --notes "easy_hijack 桌面端：Windows x64 + macOS universal（ad-hoc 签名）" \
-                 --target "$GITHUB_SHA" --latest=false || true
-          gh release upload "$TAG" dist/*.zip dist/SHA256SUMS-macos.txt --clobber
+            || gh release create "$TAG" --title "$TITLE" --notes-file /tmp/notes.md \
+                 --target "$GITHUB_SHA" --latest="$LATEST"
+          gh release upload "$TAG" "$DMG" "$EXE" "$SUMS_MAC" "$SUMS_WIN" --clobber
           gh release view "$TAG" --json assets --jq '.assets[] | "  \(.name)  \(.size) B"'

@@ -92,6 +92,24 @@ else
 fi
 codesign --verify --deep --strict "$OUT" && echo "    codesign verify OK"
 
+# ---- DMG（Release 只发 .dmg 与裸 .exe，不发压缩包）----
+echo "==> 打 DMG"
+DMG="$DESKTOP/build/bin/easy_hijack-macos-universal.dmg"
+STAGE="$(mktemp -d)"
+cp -R "$OUT" "$STAGE/easy_hijack.app"
+ln -s /Applications "$STAGE/Applications"          # 拖进「应用程序」即安装
+rm -f "$DMG"
+hdiutil create -quiet -volname "Avalon 精简版分发器" -srcfolder "$STAGE" \
+  -ov -format UDZO -fs HFS+ "$DMG"
+rm -rf "$STAGE"
+if [ -n "${IDENTITY:-}" ]; then
+  codesign --force --timestamp --sign "$IDENTITY" "$DMG" >/dev/null 2>&1 || true
+fi
+echo "    $DMG"
+
 echo
-echo "产物：$OUT"
+echo "产物："
+echo "  $OUT"
+echo "  $DMG"
 lipo -info "$BIN" 2>/dev/null || true
+( cd "$DESKTOP/build/bin" && shasum -a 256 "$(basename "$DMG")" | tee SHA256SUMS-macos.txt )

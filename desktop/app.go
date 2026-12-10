@@ -255,10 +255,13 @@ func (a *App) OpenRoot() string {
 	return a.stateJSON()
 }
 
-// InstallScript 返回 install.sh 预览文本。
+// InstallScript 返回服务根里那份 install.sh 的内容（没有就现算一份用于预览）。
 func (a *App) InstallScript() string {
 	if a.hub == nil {
 		return ""
+	}
+	if data, err := os.ReadFile(a.hub.InstallPath()); err == nil {
+		return string(data)
 	}
 	text, err := a.hub.RenderInstall("")
 	if err != nil {
