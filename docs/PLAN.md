@@ -380,7 +380,7 @@ easy_hijack_avalon_8155/
 | M3 | 白名单：`WhitelistClient` + `GuardianService` + 页面 | 单元/编译通过；W1–W6 待真车 | ✅ |
 | M4 | 桌面端 + 三端产物 + CI | 本机 universal `.app` 起服务 + 拉 install.sh 验证通过；CI 出 Windows/macOS zip | ✅ |
 
-> 交付记录：APK `dist/AvalonLite-1.0-code100.apk`（377696 B / `2c776e60…` / 7 权限 / 6 组件 / 12 类 2,437 行 / 不含第三方包）；
+> 交付记录：APK `dist/AvalonLite-1.0-code100.apk`（10232757 B / `a3f96aa7…` / 7 权限 / 6 组件 / 12 类 2,437 行 / 内置沙发管家）；
 > 桌面端 `desktop/`（Go 1,285 行 + 前端 468 行，6 个单测）；验收单见 [`验收_M1.md`](验收_M1.md)。
 
 ### 9.3 风险与回滚

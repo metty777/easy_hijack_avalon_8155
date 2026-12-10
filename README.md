@@ -10,7 +10,7 @@
 
 | 产物 | 形态 | 干什么 |
 |---|---|---|
-| [`lite-apk/`](lite-apk/) | APK · `com.autoai.appstore` · targetSdk 22 · **377 KB** | 三按钮（一键关闭防火墙 / 打开沙发助手 / 打开工程模式）+ 悬浮球（单击=全部应用，长按=返回/主页/沙发助手/中央所有应用）+ **原厂白名单自动提交**。**不内置任何第三方安装包**——沙发管家由用户在桌面端一起拖入，install.sh 会连它一起装并授装权 |
+| [`lite-apk/`](lite-apk/) | APK · `com.autoai.appstore` · targetSdk 22 · **9.8 MB**（内含沙发管家 11.3 MB） | 三按钮（一键关闭防火墙 / 打开沙发助手 / 打开工程模式）+ 悬浮球（单击=全部应用，长按=返回/主页/沙发助手/中央所有应用）+ **原厂白名单自动提交** + **内置沙发管家**（装助手时一起装并授装权） |
 | [`desktop/`](desktop/) | Go + Wails 单窗口 · Windows x64 + macOS universal | 启动即在 8090 起局域网 HTTP 服务；**拖入 APK 当场按模板生成 `install.sh` 放进服务根目录**，车机控制台 `curl` 拉取后静默装 |
 
 **零 root、零 daemon、零文件邮箱。** 两条腿都跑在 uid1000：白名单走原厂 normal 权限 binder（装完即工作），防火墙走无障碍代敲工程模式控制台。
@@ -25,7 +25,7 @@
 | M3 | 原厂白名单（15min 重放 / 安装触发 / 手动页） | ✅ 同批 |
 | M4 | 桌面端 + 三端产物 + CI | ✅ 本机 universal `.app` 端到端已验证；CI 出 Windows/macOS zip |
 
-**当前产物**：`dist/AvalonLite-1.0-code100.apk`（377696 B · sha256 `2c776e60…` · vc100 · 7 权限 · 6 组件 · 12 个源文件 2,437 行 · 不含第三方包）
+**当前产物**：`dist/AvalonLite-1.0-code100.apk`（10232757 B · sha256 `a3f96aa7…` · vc100 · 7 权限 · 6 组件 · 12 个源文件 2,437 行 · 内含 `assets/bundled-apks/shafa-hd-4.9.92.apk`）
 **桌面端**：`desktop/build/bin/easy_hijack.app`（universal，ad-hoc 签名，本机起服务 + 拉 install.sh 验证通过）
 
 ## 构建
@@ -56,7 +56,7 @@ python3 tools/check_constants.py        # 13 项常量对账
 |---|---|---|
 | `easy_hijack-macos-universal.dmg` | Mac | universal（arm64+x64），挂载即见 `.app` + 「应用程序」软链，拖进去就装 |
 | `easy_hijack.exe` | Windows x64 | 裸单文件，无安装器、无压缩包 |
-| `AvalonLite-*.apk` | 车机 | 车上同钥签名；**不手动装**，拖进桌面端由它生成 install.sh |
+| `AvalonLite-*.apk` | 车机 | 车上同钥签名，内含沙发管家；**不手动装**，拖进桌面端由它生成 install.sh |
 | `SHA256SUMS.txt` | 校验 | 三件套的 sha256 清单 |
 
 - **不发 zip**：macOS 只发 `.dmg`（`.app` 是目录，GitHub Release 只能挂文件），Windows 只发裸 `.exe`。
@@ -68,7 +68,7 @@ python3 tools/check_constants.py        # 13 项常量对账
 | # | 谁 | 做什么 |
 |---|---|---|
 | 1 | 电脑 | 从 Release 下载 `easy_hijack-macos-universal.dmg` / `easy_hijack.exe`，打开。macOS 首次右键→打开，Windows 首次「更多信息→仍要运行」；弹「允许接受传入连接」→ 允许 |
-| 2 | 电脑 | 把 `AvalonLite-*.apk` **拖进窗口**（有沙发管家就一起拖进来）—— 软件当场把 `install.sh` 生成到服务根目录，界面上直接给出两条命令 |
+| 2 | 电脑 | 把 `AvalonLite-*.apk` **拖进窗口** —— 软件当场把 `install.sh` 生成到服务根目录（内含沙发管家），界面上直接给出两条命令 |
 | 3 | 车机 | 进「工程模式 → 以太网检测」，把两条命令依次粘贴执行；装完自动打开助手 |
 
 ```text
@@ -80,7 +80,7 @@ sh /sdcard/c2/install.sh
 `install.sh` 里做的事（全部自动）：
 1. 助手包：尺寸 → sha256 → 流式 `pm install-create/write/commit` → `dumpsys` 回读 versionCode；
 2. 钥匙：`pm grant WRITE_SECURE_SETTINGS`（无障碍自开链的前提）；
-3. **沙发管家（可选）**：把沙发管家 APK 和助手包一起拖进桌面端 → 一起校验 + 静默安装 → `appops set … REQUEST_INSTALL_PACKAGES allow` 授装权；没拖就跳过（日志明写 `SHAFA_SKIP`）；
+3. **沙发管家**：助手 APK 里内置（`assets/bundled-apks/`），桌面端自动释放到服务根 → 一起校验 + 静默安装 → `appops set … REQUEST_INSTALL_PACKAGES allow` 授装权；
 4. `am start` 打开助手。
 全程写 `/sdcard/c2/install.log`（纯 ASCII），末尾 `cat` 给结论。
 

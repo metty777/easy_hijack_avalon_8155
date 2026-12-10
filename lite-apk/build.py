@@ -21,9 +21,10 @@ if not dist.is_dir():
     dist.mkdir()
 
 # assets 白名单：名单外的目录 aapt2 -A 会静默丢包，故下面有防呆打印。
-# 注意：本包刻意**不内置**任何第三方安装包（沙发管家由用户在桌面端单独拖入），
-# 这样仓库可以直接公开。
-ASSET_DIRS = ("orbs", "scripts")
+# 注意：assets/bundled-apks/ 里放的是沙发管家（第三方安装包）——它会跟着 APK 一起发布。
+# 如果不想让它进公开仓库，把该目录从 ASSET_DIRS 摘掉、并在 .gitignore 里挡住即可
+# （install.sh 的沙发段是条件式的，没有就会明写 SHAFA_SKIP）。
+ASSET_DIRS = ("orbs", "scripts", "bundled-apks")
 
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
            or "/opt/homebrew/share/android-commandlinetools")

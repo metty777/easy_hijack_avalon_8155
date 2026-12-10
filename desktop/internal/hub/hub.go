@@ -204,6 +204,11 @@ func (h *Hub) Add(src string) (File, error) {
 	h.err = ""
 	h.mu.Unlock()
 
+	if strings.HasSuffix(lower, ".apk") {
+		// 随包内置的沙发管家释放到服务根（车机装完助手后由 install.sh 一起装）
+		h.extractBundled(dst)
+	}
+
 	file, err := h.describe(dst)
 	if err != nil {
 		return File{}, err
@@ -321,6 +326,45 @@ const AssistantPackage = "com.autoai.appstore"
 // ShafaPackage 是随包内置的沙发管家。
 const ShafaPackage = "com.shafa.markethd"
 
+// extractBundled 把 APK 里 assets/bundled-apks/*.apk 释放到服务根（同名同大小则跳过）。
+func (h *Hub) extractBundled(apkPath string) []string {
+	archive, err := zip.OpenReader(apkPath)
+	if err != nil {
+		return nil
+	}
+	defer archive.Close()
+	root := h.Root()
+	var out []string
+	for _, entry := range archive.File {
+		if !strings.HasPrefix(entry.Name, "assets/bundled-apks/") ||
+			!strings.HasSuffix(strings.ToLower(entry.Name), ".apk") {
+			continue
+		}
+		name := filepath.Base(entry.Name)
+		dst := filepath.Join(root, name)
+		if info, statErr := os.Stat(dst); statErr == nil && uint64(info.Size()) == entry.UncompressedSize64 {
+			out = append(out, name)
+			continue
+		}
+		reader, openErr := entry.Open()
+		if openErr != nil {
+			continue
+		}
+		target, createErr := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+		if createErr != nil {
+			reader.Close()
+			continue
+		}
+		_, copyErr := io.Copy(target, reader)
+		target.Close()
+		reader.Close()
+		if copyErr == nil {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // installAPK 返回 install.sh 要装的那个包：优先包名 = com.autoai.appstore，其次最新。
 func (h *Hub) installAPK() (File, error) {
 	files, err := h.Files()
@@ -347,7 +391,7 @@ func (h *Hub) installAPK() (File, error) {
 	return newest, nil
 }
 
-// bundledShafa 返回用户自己拖进服务根的沙发管家（没有就返回空；本仓不内置任何第三方包）。
+// bundledShafa 返回服务根里的沙发管家：优先用随包释放出来的那份，其次用户自己拖进来的。
 func (h *Hub) bundledShafa() (File, bool) {
 	files, err := h.Files()
 	if err != nil {
@@ -482,6 +526,10 @@ func (h *Hub) SyncInstall() error {
 	base := h.Base()
 	if base == "" {
 		return nil // 服务还没起，等 Start() 再来一次
+	}
+	// 自愈：服务根里有助手 APK 但内置沙发管家还没释放（上次异常退出）→ 补一次
+	if apk, err := h.installAPK(); err == nil {
+		h.extractBundled(filepath.Join(h.Root(), apk.Name))
 	}
 	text, err := h.RenderInstall(base)
 	if err != nil {
