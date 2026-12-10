@@ -190,6 +190,17 @@ if [ -n "$SHAFA" ]; then
             fi
         fi
     fi
+    if [ "$VERIFIED" != 1 ]; then
+        if command -v unzip >/dev/null 2>&1; then
+            log "SHAFA_FALLBACK: 从助手包里解出沙发包"
+            unzip -o -j "$DST" 'assets/bundled-apks/*.apk' -d /sdcard/c2/ >> "$L" 2>&1
+            GOT2=$(stat -c %s "$DST2" 2>/dev/null)
+            if [ "$GOT2" = "$SHAFA_SZ" ]; then
+                VERIFIED=1
+                log "SHAFA_FALLBACK_OK"
+            fi
+        fi
+    fi
     if [ "$VERIFIED" = 1 ]; then
         SID2=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
         if [ -n "$SID2" ]; then
@@ -240,10 +251,12 @@ else
 fi
 
 # ---- 6. 打开助手（首启会自己写无障碍列表）---------------------------------
-if am start -n "$ACT" >/dev/null 2>&1; then
+AM_RC=0
+{ am start -n "$ACT" || AM_RC=$?; } 2>&1 | cat >/dev/null
+if [ "$AM_RC" = 0 ]; then
     log "OPEN_OK"
 else
-    log "OPEN_FAIL: 助手没打开（版本没装上的话必然失败）"
+    log "OPEN_FAIL rc=$AM_RC: 助手没打开（版本没装上的话必然失败）"
 fi
 
 # ---- 7. 结论 ---------------------------------------------------------------
