@@ -9,6 +9,7 @@
 [![root](https://img.shields.io/badge/root-not%20required-8B98A5?style=flat-square)](#-三件套是怎么工作的)
 [![apk](https://img.shields.io/badge/apk-vc100%20%C2%B7%209.8%20MB-F97316?style=flat-square)](../../releases)
 [![desktop](https://img.shields.io/badge/desktop-Windows%20x64%20%C2%B7%20macOS%20universal-22C55E?style=flat-square)](desktop/README.md)
+[![license](https://img.shields.io/badge/license-MIT-0EA5E9?style=flat-square)](LICENSE)
 
 </div>
 
@@ -172,7 +173,13 @@ bash tools/build_macos_app.sh universal          # → .app + .dmg
 cd desktop && go test ./... && cd .. && python3 tools/check_constants.py
 ```
 
-## 📄 版本与校验
+## 📄 版本、校验与许可
+
+项目代码以 **MIT** 许可开源（见 [LICENSE](LICENSE)），版权归 **metty**。
+
+> 注意：`lite-apk/assets/bundled-apks/` 里的**沙发管家**是第三方软件，版权归其原作者，本项目只随包携带以便在车上安装，不在 MIT 覆盖范围内。如果版权方有异议，删掉那个文件、改用自己下载的沙发管家即可（`install.sh` 的沙发段是条件式的，会打印 `SHAFA_SKIP`）。
+
+
 
 当前 Release：**vc100 · `AvalonLite-1.0-code100.apk` · 10,232,757 B**
 校验值以 Release 页里的 `SHA256SUMS.txt` 为准（每次构建都会变，因为 APK 里有时间戳）。
