@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Avalon 精简版</string>
+    <string name="auto_service_label">守护自启</string>
+    <string name="auto_service_desc">助手的一键通道：仅在你点「一键关闭防火墙」时，自动进入工程模式执行一次关闭防火墙脚本，约十秒后自动返回助手。平时不运行、不监听任何操作。</string>
+</resources>

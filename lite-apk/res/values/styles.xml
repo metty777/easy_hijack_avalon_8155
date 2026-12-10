@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AssistantTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#10222e</item>
+        <item name="android:colorAccent">#a4e3da</item>
+        <item name="android:windowFullscreen">false</item>
+    </style>
+</resources>

@@ -1,0 +1,119 @@
+#!/system/bin/sh
+# ============================================================================
+# Avalon 精简版 · 一键静默安装（由 easy_hijack 桌面端生成，勿手改）
+#   生成时注入：__BASE__ / __APK__ / __SZ__ / __SHA__ / __VC__
+#   用法（车机工程模式 → 以太网检测控制台，两条独立命令）：
+#     1) curl -m 900 -o /sdcard/c2/install.sh http://<PC-IP>:8090/install.sh
+#     2) sh /sdcard/c2/install.sh
+#   想换服务器地址（不改文件）：sh /sdcard/c2/install.sh http://<PC-IP>:8090
+#   本脚本不依赖 root：控制台本身以 uid1000 运行，pm install / pm grant 都够用。
+#   全流程写 /sdcard/c2/install.log（纯 ASCII），末尾 cat 一次给结论。
+# ============================================================================
+BASE="__BASE__"
+APK="__APK__"
+SZ=__SZ__
+SHA="__SHA__"
+VC=__VC__
+PKG="com.autoai.appstore"
+ACT="$PKG/cn.metty.avalon.MainActivity"
+L=/sdcard/c2/install.log
+DST="/sdcard/c2/$APK"
+
+exec 2>&1
+mkdir -p /sdcard/c2 2>/dev/null
+: > "$L"
+log() { echo "$@" >> "$L"; }
+
+if [ -n "$1" ]; then
+    BASE="${1%/}"
+fi
+URL="$BASE/f/$APK"
+
+log "=== lite install $(date) ==="
+log "url=$URL"
+log "expect size=$SZ sha=$SHA vc=$VC"
+
+# ---- 0. 工具探测 -----------------------------------------------------------
+HAS_CURL=0
+if command -v curl >/dev/null 2>&1; then HAS_CURL=1; fi
+HAS_SHA=0
+if command -v sha256sum >/dev/null 2>&1; then HAS_SHA=1; fi
+log "curl=$HAS_CURL sha256sum=$HAS_SHA"
+if [ "$HAS_CURL" = 0 ]; then
+    log "TOOL_BAD: no curl on this build"
+    cat "$L"
+    exit 1
+fi
+
+# ---- 1. 下载（最多两次）----------------------------------------------------
+TRY=0
+while [ $TRY -lt 2 ]; do
+    TRY=$((TRY + 1))
+    rm -f "$DST"
+    curl -m 900 -s -o "$DST" "$URL"
+    GOT=$(stat -c %s "$DST" 2>/dev/null)
+    log "attempt $TRY size=${GOT:-0}"
+    if [ "$GOT" = "$SZ" ]; then break; fi
+done
+
+GOT=$(stat -c %s "$DST" 2>/dev/null)
+if [ "$GOT" != "$SZ" ]; then
+    log "SIZE_BAD: got ${GOT:-0} want $SZ"
+    log "  检查：电脑服务是否在跑？$URL 是否 200？车机与电脑是否同一局域网？"
+    cat "$L"
+    exit 1
+fi
+log "SIZE_OK"
+
+# ---- 2. sha256（有才算，无则明告跳过）--------------------------------------
+if [ "$HAS_SHA" = 1 ]; then
+    SUM=$(sha256sum "$DST" 2>/dev/null | cut -d' ' -f1)
+    log "sha=$SUM"
+    if [ "$SUM" != "$SHA" ]; then
+        log "SHA_BAD: 下载内容与预期不符（电脑端是不是换了包？重新生成 install.sh）"
+        rm -f "$DST"
+        cat "$L"
+        exit 1
+    fi
+    log "SHA_OK"
+else
+    log "SHA_SKIP: 本机无 sha256sum，只做尺寸校验（不推荐，但可继续）"
+fi
+
+# ---- 3. 流式静默安装（uid1000）--------------------------------------------
+SID=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
+if [ -z "$SID" ]; then
+    log "CREATE_FAIL: pm install-create 没返回 Success"
+    cat "$L"
+    exit 1
+fi
+log "SID=$SID"
+if cat "$DST" | pm install-write -S "$SZ" "$SID" base - >> "$L" 2>&1; then
+    pm install-commit "$SID" >> "$L" 2>&1
+    log "commit_rc=$?"
+else
+    pm install-abandon "$SID" 2>/dev/null
+    log "WRITE_FAIL"
+    cat "$L"
+    exit 1
+fi
+
+# ---- 4. 版本回读 -----------------------------------------------------------
+VCGET=$(dumpsys package "$PKG" 2>/dev/null | grep -oE 'versionCode=[0-9]+' | head -1 | grep -oE '[0-9]+')
+log "installed versionCode=${VCGET:-none}"
+if [ "$VCGET" = "$VC" ]; then log "VC_OK"; else log "VC_BAD: got ${VCGET:-none} want $VC"; fi
+
+# ---- 5. 钥匙（一次性，永久）------------------------------------------------
+if pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; then
+    log "WSS_OK: WRITE_SECURE_SETTINGS granted（无障碍自开链的前提）"
+else
+    log "WSS_SKIP: pm grant 失败（装包没成功？或权限未被声明）"
+fi
+
+# ---- 6. 打开助手 -----------------------------------------------------------
+if am start -n "$ACT" >/dev/null 2>&1; then log "OPEN_OK"; else log "OPEN_FAIL"; fi
+
+# ---- 7. 结论 ---------------------------------------------------------------
+log "LITE_OK vc=${VCGET:-?}"
+log "=== done $(date) ==="
+cat "$L"

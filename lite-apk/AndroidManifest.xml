@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.autoai.appstore" android:versionName="1.0-lite" android:versionCode="100">
+    <uses-sdk android:minSdkVersion="22" android:targetSdkVersion="22"/>
+    <supports-screens android:smallScreens="true" android:normalScreens="true"
+        android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true" android:resizeable="true"/>
+    <uses-feature android:name="android.hardware.type.automotive" android:required="false"/>
+
+    <!-- 7 项权限（完整版 23 项裁下来的）。全部 targetSdk 22 语义，安装即授，无运行时弹窗。 -->
+    <!-- ① 钥匙：自写无障碍列表的唯一前提；由 install.sh 在工程模式控制台（uid1000）pm grant 预置。 -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+    <!-- ② 悬浮球 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- ③ 两个常驻前台服务：悬浮球 + 白名单重放（白名单在 M3 接入） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- ④ 开机自启 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- ⑤ 原厂白名单服务：normal 级，安装即授（bind 到 com.desaysv.vehiclemonitor） -->
+    <uses-permission android:name="com.desaysv.vehiclemonitor.WHITE_APPS_SERVICE"/>
+    <!-- ⑥⑦ 与控制台交换结果文件 /sdcard/c2d/fw_result -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+
+    <application android:label="@string/app_name" android:icon="@drawable/ic_avalon"
+        android:theme="@style/AssistantTheme" android:allowBackup="false"
+        android:resizeableActivity="true">
+        <meta-data android:name="android.max_aspect" android:value="4.0"/>
+
+        <activity android:name="cn.metty.avalon.MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <service android:name="cn.metty.avalon.OverlayService" android:exported="false"/>
+
+        <!-- 无障碍通道：仅在用户点「一键关闭防火墙」时驱动一次 AutoDrive，平时无轮询无看门狗。 -->
+        <service android:name="cn.metty.avalon.AutoService" android:exported="true"
+            android:label="@string/auto_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/auto_service_config"/>
+        </service>
+
+        <receiver android:name="cn.metty.avalon.StartupReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+        </receiver>
+        <!-- 无障碍 toggle 重挂的进程外写回兜底（摘除写若触发本 ROM 杀进程，靠 +800ms 闹钟补写） -->
+        <receiver android:name="cn.metty.avalon.RebindReceiver" android:exported="false"/>
+    </application>
+</manifest>
