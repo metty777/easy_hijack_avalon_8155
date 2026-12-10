@@ -82,8 +82,8 @@
 然后让车机连到**同一个 Wi-Fi / 热点**（和电脑同一个局域网），进 **工程模式 → 以太网检测**，把两条命令**一条一条**粘贴执行：
 
 ```sh
-curl -m 900 -o /sdcard/c2/install.sh http://192.168.1.10:8090/install.sh
-sh /sdcard/c2/install.sh
+curl -m 900 -o /sdcard/install.sh http://192.168.1.10:8090/install.sh
+sh /sdcard/install.sh
 ```
 
 > 第一条是「把脚本下到车机」，第二条才是「执行脚本」。**别用 `&&` 连成一条** —— 这台车的控制台一条命令一个进程，连起来会失败。
@@ -147,6 +147,7 @@ sh /sdcard/c2/install.sh
 | 提示「无障碍开关是开的但系统没挂上」 | 升级/重装后系统没重连无障碍服务 | 再点一次按钮 1（它会自动重挂）；或跑 `settings get secure enabled_accessibility_services` 看里面有没有 `cn.metty.avalon.AutoService` |
 | 悬浮球不见了 | 悬浮窗权限被关 / 服务被杀 | 控制台跑 `appops set com.autoai.appstore SYSTEM_ALERT_WINDOW allow`，再打开一次助手 |
 | 状态行「应用白名单 · 不可用」 | 找不到原厂管家 `com.desaysv.vehiclemonitor` | 控制台跑 `dumpsys package com.desaysv.vehiclemonitor \| head -5` 确认服务在 |
+| `curl: (23) Failed writing body` / 报错里带 `install.sh` 写不进去 | 车机上 `/sdcard/c2` 这个目录**还不存在**（新车常见） | 别存到 `/sdcard/c2/`，改成存到 `/sdcard/install.sh` 再 `sh /sdcard/install.sh`（脚本自己会建 `/sdcard/c2`） |
 | 脚本报 `SIZE_BAD` / `SHA_BAD` | 下载不完整，或电脑端换过包而脚本没重生成 | 回电脑端重新下 `install.sh`（它是现算的），再重跑两条命令 |
 | 车机 `curl` 连不上电脑 | 不在同一局域网 / 防火墙拦了 | 车机换个热点；电脑防火墙放行 8090；命令里的 IP 换成窗口显示的那个 |
 | 端口 8090 被占用 | 电脑上别的服务占了 | 工具会自动顺延到 8091…，**以窗口显示的端口为准** |
