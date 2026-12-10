@@ -212,7 +212,7 @@ jobs:
   # ─────────────────────────────────────────────────────────── Release
   release:
     name: release
-    needs: [windows, apk]
+    needs: [macos, windows, apk]
     if: github.ref_type == 'tag' || github.ref_name == 'main' || inputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
