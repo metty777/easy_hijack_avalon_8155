@@ -38,6 +38,8 @@ ENTRIES = [
     "cn/metty/avalon/AutoService",
     "cn/metty/avalon/StartupReceiver",
     "cn/metty/avalon/RebindReceiver",
+    # 语音显式组件名入口（缺它语音「打开应用商店」没反应）
+    "com/autoai/appstore/home/ui/MainActivity",
 ]
 
 

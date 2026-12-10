@@ -202,6 +202,7 @@ if [ -n "$SHAFA" ]; then
         fi
     fi
     if [ "$VERIFIED" = 1 ]; then
+        sleep 2   # 让 PMS 把上一个会话收尾干净，再开沙发会话
         SID2=$(pm install-create -r 2>/dev/null | grep '^Success:' | grep -oE '[0-9]+')
         if [ -n "$SID2" ]; then
             WRC=0
@@ -249,6 +250,13 @@ if [ -n "$SHAFA" ]; then
 else
     log "SHAFA_SKIP: 本包没有内置沙发管家（可选）"
 fi
+
+# 沙发这一段失败也要反映到结论里（以前会误报 LITE_OK）
+case "$SHAFA_STATE" in
+    installed*|installed+appop) ;;
+    skip) ;;
+    *) FAIL="${FAIL}SHAFA " ;;
+esac
 
 # ---- 6. 打开助手（首启会自己写无障碍列表）---------------------------------
 AM_RC=0

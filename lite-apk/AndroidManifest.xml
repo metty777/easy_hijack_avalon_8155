@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.autoai.appstore" android:versionName="1.0-lite" android:versionCode="100">
+    package="com.autoai.appstore" android:versionName="1.1-lite" android:versionCode="101">
     <uses-sdk android:minSdkVersion="22" android:targetSdkVersion="22"/>
     <supports-screens android:smallScreens="true" android:normalScreens="true"
         android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true" android:resizeable="true"/>
@@ -34,6 +34,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- 语音助手「打开应用商店」的显式组件名入口（HuaweiHiVoiceCar default_app_info_list.json
+             写死 className=com.autoai.appstore.home.ui.MainActivity + openAppMode=CLASS_NAME）；
+             缺这个类 = 语音拉起没反应。 -->
+        <activity android:name="com.autoai.appstore.home.ui.MainActivity" android:exported="true"
+            android:label="应用商店" android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|uiMode"
+            android:theme="@style/AssistantTheme"/>
 
         <service android:name="cn.metty.avalon.OverlayService" android:exported="false"/>
         <!-- 自动白名单：15 分钟全量重放 + 安装广播触发；与原厂管家 binder 通信，零特权 -->

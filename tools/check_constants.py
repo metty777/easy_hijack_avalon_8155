@@ -56,11 +56,17 @@ def badging(apk: Path) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--apk", default="dist/AvalonLite-1.0-code100.apk")
+    ap.add_argument("--apk", default=None, help="默认取 dist/ 里最新的 AvalonLite-*.apk")
     ap.add_argument("--script", default="dist/install.sh")
     a = ap.parse_args()
 
-    apk = Path(a.apk) if Path(a.apk).is_absolute() else ROOT / a.apk
+    if a.apk:
+        apk = Path(a.apk) if Path(a.apk).is_absolute() else ROOT / a.apk
+    else:
+        candidates = sorted((ROOT / "dist").glob("AvalonLite-*.apk"), key=lambda p: p.stat().st_mtime)
+        if not candidates:
+            raise SystemExit("dist/ 里没有 AvalonLite-*.apk")
+        apk = candidates[-1]
     script = Path(a.script) if Path(a.script).is_absolute() else ROOT / a.script
     if not apk.is_file():
         raise SystemExit("APK 不存在：%s" % apk)

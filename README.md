@@ -56,7 +56,7 @@
 |---|---|---|
 | `easy_hijack-macos-universal.dmg` | Mac（Intel / Apple Silicon 通吃） | ~21 MB |
 | `easy_hijack.exe` | Windows 64 位 | ~10 MB |
-| `AvalonLite-1.0-code100.apk` | 车机装的那个包（**别自己点安装**，交给第 2 步） | ~10 MB |
+| `AvalonLite-1.0-code101.apk` | 车机装的那个包（**别自己点安装**，交给第 2 步） | ~10 MB |
 
 ### 1. 电脑上打开分发工具
 
@@ -73,7 +73,7 @@
 
 ### 2. 把 APK 拖进去，然后去车机上跑两条命令
 
-把刚下的 `AvalonLite-1.0-code100.apk` **拖进窗口**，窗口里立刻会出现：
+把刚下的 `AvalonLite-1.0-code101.apk` **拖进窗口**，窗口里立刻会出现：
 
 - `install.sh`（工具自动生成好的安装脚本）
 - 沙发管家 apk（从助手包里自动拆出来的）
@@ -238,7 +238,7 @@ cd desktop && go test ./... && cd .. && python3 tools/check_constants.py
 
 
 
-当前 Release：**vc100 · `AvalonLite-1.0-code100.apk` · 10,232,757 B**
+当前 Release：**vc100 · `AvalonLite-1.0-code101.apk` · 10,232,757 B**
 校验值以 Release 页里的 `SHA256SUMS.txt` 为准（每次构建都会变，因为 APK 里有时间戳）。
 
 <div align="center">
