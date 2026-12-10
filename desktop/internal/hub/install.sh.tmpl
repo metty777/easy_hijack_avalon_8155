@@ -6,6 +6,7 @@
 #     1) curl -m 900 -o /sdcard/c2/install.sh http://<PC-IP>:8090/install.sh
 #     2) sh /sdcard/c2/install.sh
 #   想换服务器地址（不改文件）：sh /sdcard/c2/install.sh http://<PC-IP>:8090
+#   只想补装沙发管家：      sh /sdcard/c2/install.sh --shafa    （助手本体不动）
 #   本脚本不依赖 root：控制台本身以 uid1000 运行，pm install / pm grant 都够用。
 #   全流程写 /sdcard/c2/install.log（纯 ASCII），末尾 cat 一次给结论。
 #
@@ -32,9 +33,14 @@ mkdir -p /sdcard/c2 2>/dev/null
 : > "$L"
 log() { echo "$@" >> "$L"; }
 
-if [ -n "$1" ]; then
-    BASE="${1%/}"
-fi
+# 参数：http://… 换服务器地址；--shafa 只补装沙发管家（不改助手本体）
+MODE="all"
+for ARG in "$@"; do
+    case "$ARG" in
+        --shafa) MODE="shafa" ;;
+        http*)   BASE="${ARG%/}" ;;
+    esac
+done
 URL="$BASE/f/$APK"
 
 log "=== lite install $(date) ==="
@@ -46,12 +52,15 @@ HAS_CURL=0
 if command -v curl >/dev/null 2>&1; then HAS_CURL=1; fi
 HAS_SHA=0
 if command -v sha256sum >/dev/null 2>&1; then HAS_SHA=1; fi
-log "curl=$HAS_CURL sha256sum=$HAS_SHA"
+log "curl=$HAS_CURL sha256sum=$HAS_SHA mode=$MODE"
 if [ "$HAS_CURL" = 0 ]; then
     log "TOOL_BAD: no curl on this build"
     cat "$L"
     exit 1
 fi
+
+# ---- 1..5 只有 MODE=all 才装助手本体（--shafa 时跳过）----------------------
+if [ "$MODE" = "all" ]; then
 
 # ---- 1. 下载（最多两次）----------------------------------------------------
 TRY=0
@@ -148,6 +157,8 @@ else
     FAIL="${FAIL}WSS "
 fi
 
+fi  # MODE=all
+
 # ---- 5.5 沙发管家（随包内置，助手装完立刻一起装 + 授装权）-------------------
 # 沙发包就在助手的 assets/bundled-apks/ 里：桌面端释放到服务根，这里只下载+装+授权。
 SHAFA="__SHAFA__"
@@ -227,7 +238,11 @@ fi
 
 # ---- 7. 结论 ---------------------------------------------------------------
 log "---- summary ----"
-log "vc=${VCGET:-?}/$VC  wss=$GRANTED  shafa=$SHAFA_STATE"
+if [ "$MODE" = "all" ]; then
+    log "vc=${VCGET:-?}/$VC  wss=$GRANTED  shafa=$SHAFA_STATE"
+else
+    log "mode=shafa-only  shafa=$SHAFA_STATE"
+fi
 if [ -z "$FAIL" ]; then
     log "LITE_OK vc=${VCGET:-?}"
     log "=== done $(date) ==="

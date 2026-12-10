@@ -29,13 +29,14 @@ concurrency:
 
 jobs:
   # ─────────────────────────────────────────────────────────── macOS dmg
-  # 只在**公开仓**上跑：私有仓 + 免费计划不给 macOS runner（作业 1 秒内 cancelled 且无 runner）。
+  # 只在**公开仓**上跑：私有仓拿不到 macOS runner（作业会 1 秒内 cancelled 且无 runner）。
+  # 用 macos-15：macos-14 这个标签已经退役，派单会立刻 cancelled。
   # 仓库转公开后这一条会自动生效，无需改文件；私有期间 dmg 用本机
   #   bash tools/build_macos_app.sh universal && bash tools/publish_release.sh latest
   macos:
     name: macos-dmg
     if: ${{ github.event.repository.private == false }}
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 

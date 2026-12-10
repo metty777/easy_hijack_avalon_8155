@@ -15,7 +15,11 @@
 
 > 🎯 给车机装一个**只做三件事**的助手：关防火墙、开沙发管家、开工程模式；外加一个常驻悬浮球。
 > 🧰 配套一个**电脑端小工具**：把 APK 拖进去，它自己在电脑上开个下载服务，车机两条命令就装完。
-> 🚗 只针对 **SWX157 固件**实测；不 root、不刷机、不动系统分区。
+> 🚗 只针对 **SWX157 固件**；不 root、不刷机、不动系统分区。
+
+> ⚠️ **本项目目前处于测试阶段（test），尚未完成真车实测。**
+> 代码、装机脚本、白名单与无障碍代敲链路都在验证中 —— 能装、能跑的是逻辑闭环，**不代表你以为的那台车一定成**。
+> 上车请按 [docs/验收_M1.md](docs/验收_M1.md) 逐条过，任何一步红了就开 Issue 把 `install.log` 贴上来。
 
 <img src="docs/img/home.png" alt="助手主页" width="100%">
 
@@ -113,7 +117,7 @@ sh /sdcard/c2/install.sh
 | 症状 | 原因 | 怎么修 |
 |---|---|---|
 | **沙发管家装应用时弹「未知来源」/点安装没反应** | 沙发缺「安装未知应用」权限 | 控制台跑 `appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow`，回沙发再点安装 |
-| 沙发管家压根没装上 | 脚本里沙发那步失败 | 看日志有没有 `SHAFA_ABSENT`；控制台跑 `pm install -r /sdcard/c2/shafa-hd-4.9.92.apk` 补装，再跑上面那条 appops |
+| 沙发管家压根没装上 | 脚本里沙发那步失败 | 看日志有没有 `SHAFA_ABSENT`；控制台跑 `sh /sdcard/c2/install.sh --shafa` 只补装沙发（不动助手本体，幂等），再跑上面那条 appops |
 | 点「一键关闭防火墙」没反应 / 提示「本机还没有钥匙」 | 钥匙 `WRITE_SECURE_SETTINGS` 没授上 | 控制台跑 `pm grant com.autoai.appstore android.permission.WRITE_SECURE_SETTINGS`，回助手再点一次 |
 | 提示「无障碍开关是开的但系统没挂上」 | 升级/重装后系统没重连无障碍服务 | 再点一次按钮 1（它会自动重挂）；或跑 `settings get secure enabled_accessibility_services` 看里面有没有 `cn.metty.avalon.AutoService` |
 | 悬浮球不见了 | 悬浮窗权限被关 / 服务被杀 | 控制台跑 `appops set com.autoai.appstore SYSTEM_ALERT_WINDOW allow`，再打开一次助手 |
@@ -122,6 +126,10 @@ sh /sdcard/c2/install.sh
 | 车机 `curl` 连不上电脑 | 不在同一局域网 / 防火墙拦了 | 车机换个热点；电脑防火墙放行 8090；命令里的 IP 换成窗口显示的那个 |
 | 端口 8090 被占用 | 电脑上别的服务占了 | 工具会自动顺延到 8091…，**以窗口显示的端口为准** |
 | 全都不对 | —— | 控制台跑 `cat /sdcard/c2/install.log`，把最后 30 行发 Issue |
+
+> 🧨 **一个容易踩的坑**：这台车的控制台**不能直接跑 `pm install xxx.apk`**（一次性安装会失败）。
+> 必须用 `pm install-create` → `pm install-write` → `pm install-commit` 这条流式会话——这正是 `install.sh` 存在的原因。
+> 所以"补装某个包"也别手输 `pm install`，用 `sh /sdcard/c2/install.sh --shafa`（只补沙发）或重跑整个 `install.sh`（幂等）。
 
 ## 🧩 三件套是怎么工作的
 
