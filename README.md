@@ -50,27 +50,35 @@ python3 tools/check_constants.py        # 13 项常量对账
 
 ## 发布（仓库只放源码，二进制只进 Release）
 
-| 平台 | 资产 | 形态 |
+**一个 Release 三件东西，同一入口下齐：**
+
+| 资产 | 给谁 | 形态 |
 |---|---|---|
-| macOS | `easy_hijack-macos-universal.dmg` | universal（arm64+x64），挂载即见 `.app` + 「应用程序」软链，拖进去就装 |
-| Windows | `easy_hijack.exe` | 裸单文件，无安装器、无压缩包 |
+| `easy_hijack-macos-universal.dmg` | Mac | universal（arm64+x64），挂载即见 `.app` + 「应用程序」软链，拖进去就装 |
+| `easy_hijack.exe` | Windows x64 | 裸单文件，无安装器、无压缩包 |
+| `AvalonLite-1.0-code100.apk` | 车机 | 车上同钥签名；**不手动装**，拖进桌面端由它生成 install.sh |
+| `SHA256SUMS.txt` | 校验 | 三件套的 sha256 清单 |
 
 - **不发 zip**：macOS 只发 `.dmg`（`.app` 是目录，GitHub Release 只能挂文件），Windows 只发裸 `.exe`。
 - **自动构建**：push 到 `main` 自动跑 `build-desktop`，刷新滚动 Release `desktop-latest`（同时跑 macOS dmg 与 Windows exe）；打 `v*` tag 出正式 Release；也可手动 `workflow_dispatch`。
 - `dist/`、`desktop/build/bin/` 全部在 `.gitignore` 里 —— 构建产物永不入库。
 
-## 装机（白纸车，两条独立命令）
+## 三步装到车上（用户视角）
+
+| # | 谁 | 做什么 |
+|---|---|---|
+| 1 | 电脑 | 从 Release 下载 `easy_hijack-macos-universal.dmg` / `easy_hijack.exe`，打开。macOS 首次右键→打开，Windows 首次「更多信息→仍要运行」；弹「允许接受传入连接」→ 允许 |
+| 2 | 电脑 | 把 Release 里那个 `AvalonLite-*.apk` **拖进窗口** —— 软件当场把 `install.sh` 生成到服务根目录，界面上直接给出两条命令 |
+| 3 | 车机 | 进「工程模式 → 以太网检测」，把两条命令依次粘贴执行；装完自动打开助手 |
 
 ```text
-① 电脑开分发器（同一局域网；系统防火墙放行 8090）
-② 车机进「工程模式 → 以太网检测」（控制台 = uid1000）
-③ curl -m 900 -o /sdcard/c2/install.sh http://<PC-IP>:8090/install.sh
-④ sh /sdcard/c2/install.sh
-⑤ 助手首启：自写无障碍列表 → 球出现；白名单自动提交；点按钮 1 → 自动跑一趟 → 回助手
+curl -m 900 -o /sdcard/c2/install.sh http://<界面显示的IP>:8090/install.sh
+sh /sdcard/c2/install.sh
 ```
 
-`install.sh` 做的事：尺寸 → sha256 → 流式 `pm install-create/write/commit` → `pm grant` 钥匙 →
-`am start` → `dumpsys` 回读 versionCode。全程写 `/sdcard/c2/install.log`，末尾 `cat` 给结论。
+前提只有两条：电脑与车机在同一局域网；系统防火墙放行 8090。
+`install.sh` 里做的事：尺寸 → sha256 → 流式 `pm install-create/write/commit` → `pm grant` 钥匙 →
+`am start` → `dumpsys` 回读 versionCode，全程写 `/sdcard/c2/install.log` 末尾 `cat` 给结论。
 
 ## 三条铁律
 

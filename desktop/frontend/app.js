@@ -49,6 +49,7 @@ function render(data, skipped) {
   renderFiles(data.files || [], data.base || "");
   renderCommands(data.base || "");
 
+  renderReady(data);
   $("port").value = data.port || 8090;
   $("base").textContent = data.base || "—";
   if (skipped && skipped.length) {
@@ -57,6 +58,19 @@ function render(data, skipped) {
     setAction(data.error);
   } else if (data.lastAction) {
     setAction(data.lastAction);
+  }
+}
+
+function renderReady(data) {
+  const box = $("ready");
+  if (!box) return;
+  const apk = (data.files || []).find((f) => f.isApk);
+  if (apk) {
+    box.classList.add("done");
+    box.textContent = "✓ 已按模板生成 install.sh → " + (data.root || "") + "/install.sh";
+  } else {
+    box.classList.remove("done");
+    box.textContent = "② 拖入 APK 后，这里会自动出现装车命令";
   }
 }
 

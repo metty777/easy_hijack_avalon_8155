@@ -1,0 +1,278 @@
+name: release
+
+# 一个 workflow 出齐三件东西，全部挂到同一个 Release：
+#   1) easy_hijack-macos-universal.dmg  —— macOS universal（arm64+x64），ad-hoc 签名
+#   2) easy_hijack.exe                  —— Windows x64 裸单文件
+#   3) AvalonLite-1.0-code<N>.apk       —— 车上同钥签名的精简助手
+# 触发：push 到 main（自动，滚动 latest）、v* / code* tag（正式版）、手动。
+on:
+  push:
+    branches: [main]
+    tags: ['v*', 'code*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '强制创建/刷新 Release（默认否）'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ─────────────────────────────────────────────────────────── macOS dmg
+  macos:
+    name: macos-dmg
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: desktop/go.sum
+
+      - name: go vet + 单元测试
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./... -count=1
+
+      - name: 构建 universal .app + .dmg
+        env:
+          CGO_LDFLAGS: -framework UniformTypeIdentifiers
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: bash tools/build_macos_app.sh universal
+
+      - name: 冒烟（起服务 → healthz → state）
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/Application Support/easy_hijack/www"
+          "desktop/build/bin/easy_hijack.app/Contents/MacOS/easy_hijack" >/tmp/app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 20); do
+            curl -fsS -m 2 http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
+            sleep 1
+          done
+          echo "healthz: $(curl -fsS http://127.0.0.1:8090/healthz)"
+          curl -fsS http://127.0.0.1:8090/api/state | head -c 300; echo
+          kill "$APP_PID" || true
+
+      - name: 校验 dmg 可挂载且含 .app
+        run: |
+          set -euo pipefail
+          hdiutil attach -nobrowse -quiet desktop/build/bin/easy_hijack-macos-universal.dmg
+          test -d "/Volumes/Avalon 精简版分发器/easy_hijack.app"
+          ls "/Volumes/Avalon 精简版分发器"
+          hdiutil detach -quiet "/Volumes/Avalon 精简版分发器"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          if-no-files-found: error
+          path: desktop/build/bin/easy_hijack-macos-universal.dmg
+
+  # ─────────────────────────────────────────────────────────── Windows exe
+  windows:
+    name: windows-exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: desktop/go.sum
+
+      - name: 安装 wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+        shell: pwsh
+
+      - name: go vet + 单元测试
+        working-directory: desktop
+        run: |
+          go vet ./...
+          go test ./... -count=1
+        shell: pwsh
+
+      - name: wails build（Windows x64）
+        working-directory: desktop
+        run: |
+          $env:PATH = "$env:USERPROFILE\go\bin;$env:PATH"
+          wails build -platform windows/amd64 -clean
+          Get-ChildItem build\bin | Format-Table Name,Length
+        shell: pwsh
+
+      - name: 冒烟（起 exe → healthz）
+        working-directory: desktop
+        run: |
+          $exe = Resolve-Path "build\bin\easy_hijack.exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 25; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8090/healthz
+              if ($r.StatusCode -eq 200) { $ok = $true; Write-Host "healthz: $($r.Content.Trim())"; break }
+            } catch { }
+          }
+          if (-not $ok) { Get-Process easy_hijack -ErrorAction SilentlyContinue | Stop-Process -Force; throw "服务没起来" }
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8090/api/state | Select-Object -ExpandProperty Content
+          Stop-Process -Id $proc.Id -Force
+        shell: pwsh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          if-no-files-found: error
+          path: desktop/build/bin/easy_hijack.exe
+
+  # ─────────────────────────────────────────────────────────── 精简 APK
+  apk:
+    name: lite-apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK 组件（build-tools 34.0.0 + platform 34）
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SM="$(find "$SDK" -name sdkmanager -type f | head -1)"
+          test -n "$SM"
+          need=0
+          [ -d "$SDK/build-tools/34.0.0" ] || need=1
+          [ -f "$SDK/platforms/android-34/android.jar" ] || need=1
+          if [ "$need" = 1 ]; then
+            "$SM" --install "build-tools;34.0.0" "platforms;android-34" </dev/null >/tmp/sdk.log 2>&1 \
+              || { { yes 2>/dev/null || true; } | "$SM" --licenses >/dev/null 2>&1 || true; \
+                   "$SM" --install "build-tools;34.0.0" "platforms;android-34" </dev/null >>/tmp/sdk.log 2>&1; }
+          fi
+          test -d "$SDK/build-tools/34.0.0"
+          test -f "$SDK/platforms/android-34/android.jar"
+
+      - name: 落地签名密钥（车上那把 probe.jks）
+        env:
+          KS_B64: ${{ secrets.AVALON_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KS_B64:-}" ]; then
+            echo "::error::缺 Secrets.AVALON_SIGNING_KEY_B64（可以这样配：base64 -i probe.jks | gh secret set AVALON_SIGNING_KEY_B64）"
+            exit 1
+          fi
+          mkdir -p ../android_gateway
+          printf '%s' "$KS_B64" | base64 -d > ../android_gateway/probe.jks
+          test -s ../android_gateway/probe.jks
+
+      - name: 构建 APK
+        env:
+          AVALON_SIGNING_KEY: ${{ github.workspace }}/../android_gateway/probe.jks
+          AVALON_SIGNING_PASS: ${{ secrets.AVALON_SIGNING_PASS }}
+        run: |
+          set -euo pipefail
+          cd lite-apk && python3 build.py
+
+      - name: 校验签名指纹 + 常量
+        run: |
+          set -euo pipefail
+          APK="$(ls dist/*.apk | head -1)"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          FP="$("$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --print-certs "$APK" \
+                | grep -oE '[0-9a-f]{64}' | head -1)"
+          EXPECT=1efdd94777c684db3c75917664019e60678af5ed8ed47015b66af05d5b50e8ce
+          echo "签名指纹: $FP"
+          [ "$FP" = "$EXPECT" ] || { echo "::error::签名指纹不对（$FP）"; exit 1; }
+          python3 tools/make_install.py --base http://192.168.1.10:8090 --apk "$APK" >/dev/null
+          python3 tools/check_constants.py --apk "$APK" --script dist/install.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-apk
+          if-no-files-found: error
+          path: dist/*.apk
+
+  # ─────────────────────────────────────────────────────────── Release
+  release:
+    name: release
+    needs: [macos, windows, apk]
+    if: github.ref_type == 'tag' || github.ref_name == 'main' || inputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 归纳资产 + 校验和
+        run: |
+          set -euo pipefail
+          ls -lR dist | head -40
+          DMG="$(find dist -name '*.dmg' | head -1)"
+          EXE="$(find dist -name '*.exe' | head -1)"
+          APK="$(find dist -name '*.apk' | head -1)"
+          test -n "$DMG" && test -n "$EXE" && test -n "$APK"
+          mkdir -p out
+          cp "$DMG" out/easy_hijack-macos-universal.dmg
+          cp "$EXE" out/easy_hijack.exe
+          cp "$APK" "out/$(basename "$APK")"
+          cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: 创建/刷新 Release（三件套 + 校验和）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            TITLE="Avalon 精简版 · $TAG"
+            LATEST=true
+          else
+            TAG="latest"
+            TITLE="Avalon 精简版（最新构建）"
+            LATEST=false
+          fi
+          cat > /tmp/notes.md <<'NOTES'
+          ## 三样东西，一次装完
+
+          | 下载 | 给谁 |
+          |---|---|
+          | `easy_hijack-macos-universal.dmg` | Mac（Intel / Apple Silicon 都能装）：双击挂载，把 `easy_hijack.app` 拖进「应用程序」 |
+          | `easy_hijack.exe` | Windows x64：单文件，双击即用（首次 SmartScreen → 更多信息 → 仍要运行） |
+          | `AvalonLite-*.apk` | 车机装的那个包（**不要手动装**，交给下面的流程） |
+
+          ## 三步装到车上
+
+          1. 打开桌面端（macOS 首次右键→打开；Windows 首次点「仍要运行」），允许它接受传入连接。
+          2. 把 `AvalonLite-*.apk` 拖进窗口 —— 软件会当场在服务根目录生成 `install.sh`，界面上给出两条命令。
+          3. 车机进「工程模式 → 以太网检测」，把界面上的两条命令依次粘贴执行，装完自动打开助手。
+
+          ```
+          curl -m 900 -o /sdcard/c2/install.sh http://<桌面端显示的IP>:8090/install.sh
+          sh /sdcard/c2/install.sh
+          ```
+
+          前提：电脑与车机在同一局域网，系统防火墙放行 8090。
+          NOTES
+          printf '\n构建日志：%s\n' "$RUN_URL" >> /tmp/notes.md
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "$TITLE" --notes-file /tmp/notes.md \
+                 --target "$GITHUB_SHA" --latest="$LATEST"
+          gh release edit "$TAG" --notes-file /tmp/notes.md
+          gh release upload "$TAG" out/* --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "  \(.name)  \(.size) B"'
