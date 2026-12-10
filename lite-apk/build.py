@@ -21,7 +21,9 @@ if not dist.is_dir():
     dist.mkdir()
 
 # assets 白名单：名单外的目录 aapt2 -A 会静默丢包，故下面有防呆打印。
-ASSET_DIRS = ("orbs", "scripts", "bundled-apks")
+# 注意：本包刻意**不内置**任何第三方安装包（沙发管家由用户在桌面端单独拖入），
+# 这样仓库可以直接公开。
+ASSET_DIRS = ("orbs", "scripts")
 
 sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
            or "/opt/homebrew/share/android-commandlinetools")
@@ -60,7 +62,10 @@ def signing_key():
     for candidate in (repo.parent / "android_gateway" / "probe.jks",
                       shared_project_dir() / "android_gateway" / "probe.jks"):
         if candidate.is_file():
-            return candidate, pass_word or "probe123456", alias
+            if not pass_word:
+                raise SystemExit("需要 AVALON_SIGNING_PASS（仓库不再内置任何默认口令）；"
+                                 "本地调试可 export AVALON_SIGNING_PASS=…")
+            return candidate, pass_word, alias
     raise FileNotFoundError("probe.jks（找不到就去设置 AVALON_SIGNING_KEY / AVALON_SIGNING_PASS）")
 
 

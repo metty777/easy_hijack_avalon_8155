@@ -3,7 +3,7 @@ name: release
 # 一个 workflow 出齐 Release 资产：
 #   easy_hijack.exe              —— Windows x64 裸单文件（CI 出）
 #   AvalonLite-1.0-code<N>.apk   —— 车上同钥签名的精简助手（CI 出）
-#   easy_hijack-macos-universal.dmg —— macOS universal，**本机出**（见文件末尾说明）
+#   easy_hijack-macos-universal.dmg —— macOS universal：公开仓自动出；私有仓由本机出（见文件末尾）
 #
 # 为什么 macOS 不在 CI：私有仓 + GitHub 免费额度不给 macOS runner，
 # 作业会「1 秒内 cancelled 且没有 runner」。dmg 用 tools/build_macos_app.sh 本机出，
@@ -28,6 +28,61 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ─────────────────────────────────────────────────────────── macOS dmg
+  # 只在**公开仓**上跑：私有仓 + 免费计划不给 macOS runner（作业 1 秒内 cancelled 且无 runner）。
+  # 仓库转公开后这一条会自动生效，无需改文件；私有期间 dmg 用本机
+  #   bash tools/build_macos_app.sh universal && bash tools/publish_release.sh latest
+  macos:
+    name: macos-dmg
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: desktop/go.sum
+
+      - name: go vet + 单元测试
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./... -count=1
+
+      - name: 构建 universal .app + .dmg
+        env:
+          CGO_LDFLAGS: -framework UniformTypeIdentifiers
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: bash tools/build_macos_app.sh universal
+
+      - name: 冒烟（起服务 → healthz → state）
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/Application Support/easy_hijack/www"
+          "desktop/build/bin/easy_hijack.app/Contents/MacOS/easy_hijack" >/tmp/app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 20); do
+            curl -fsS -m 2 http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
+            sleep 1
+          done
+          echo "healthz: $(curl -fsS http://127.0.0.1:8090/healthz)"
+          kill "$APP_PID" || true
+
+      - name: 校验 dmg 可挂载且含 .app
+        run: |
+          set -euo pipefail
+          hdiutil attach -nobrowse -quiet desktop/build/bin/easy_hijack-macos-universal.dmg
+          test -d "/Volumes/Avalon 精简版分发器/easy_hijack.app"
+          hdiutil detach -quiet "/Volumes/Avalon 精简版分发器"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          if-no-files-found: error
+          path: desktop/build/bin/easy_hijack-macos-universal.dmg
+
   # ─────────────────────────────────────────────────────────── Windows exe
   windows:
     name: windows-exe

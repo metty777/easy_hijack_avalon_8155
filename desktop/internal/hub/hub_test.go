@@ -71,13 +71,9 @@ func TestAddAndRenderInstall(t *testing.T) {
 	if len(file.SHA256) != 64 {
 		t.Fatalf("sha256 长度 = %d", len(file.SHA256))
 	}
-	// 随包内置的沙发管家要被释放到服务根
-	shafa, ok := h.bundledShafa()
-	if !ok {
-		t.Fatalf("没有从 APK 里释放出沙发管家")
-	}
-	if shafa.Package != ShafaPackage || shafa.Size < 1<<20 {
-		t.Fatalf("沙发管家元数据不对：%+v", shafa)
+	// 本仓不内置任何第三方包：没有沙发时 install.sh 必须写成空、并给出 SKIP 说明
+	if _, ok := h.bundledShafa(); ok {
+		t.Fatalf("服务根里不该出现沙发管家（要由用户自己拖入）")
 	}
 
 	text, err := h.RenderInstall("http://192.168.1.10:8090")
@@ -99,11 +95,11 @@ func TestAddAndRenderInstall(t *testing.T) {
 	if strings.Contains(text, "__") {
 		t.Error("install.sh 里还有未替换的占位符")
 	}
-	if !strings.Contains(text, `SHAFA="`+shafa.Name+`"`) {
-		t.Errorf("install.sh 没带上沙发管家文件名")
+	if !strings.Contains(text, `SHAFA=""`) {
+		t.Errorf("没有沙发管家时 install.sh 的 SHAFA 应为空")
 	}
-	if !strings.Contains(text, shafa.SHA256) {
-		t.Errorf("install.sh 没带上沙发管家 sha256")
+	if !strings.Contains(text, "SHAFA_SKIP") {
+		t.Errorf("install.sh 缺 SHAFA_SKIP 说明")
 	}
 	if strings.Contains(text, "&&") {
 		t.Error("install.sh 里出现了 &&（本项目硬规则：不赌 &&）")
@@ -197,6 +193,51 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// 用户自己把沙发管家拖进服务根时，install.sh 必须带上它；没拖就必须跳过。
+func TestShafaIsOptional(t *testing.T) {
+	shafa, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "AvalonAssistant", "app",
+		"assets", "bundled-apks", "shafa-hd-4.9.92.apk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(shafa); err != nil {
+		t.Skipf("本机没有沙发管家样本，跳过：%v", err)
+	}
+	root := t.TempDir()
+	h, _ := New(root)
+	port, err := h.Start(18112)
+	if err != nil {
+		t.Skipf("端口不可用：%v", err)
+	}
+	defer h.Stop()
+
+	if _, err := h.Add(testAPK(t)); err != nil {
+		t.Fatal(err)
+	}
+	text, _ := h.RenderInstall("")
+	if !strings.Contains(text, `SHAFA=""`) {
+		t.Fatalf("还没拖沙发包，SHAFA 应空")
+	}
+
+	if _, err := h.Add(shafa); err != nil {
+		t.Fatalf("拖入沙发包失败：%v", err)
+	}
+	got, ok := h.bundledShafa()
+	if !ok || got.Package != ShafaPackage {
+		t.Fatalf("没识别出沙发包：%+v", got)
+	}
+	text, err = h.RenderInstall("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `SHAFA="`+got.Name+`"`) || !strings.Contains(text, got.SHA256) {
+		t.Fatalf("拖入沙发包后 install.sh 没带上它")
+	}
+	if !strings.Contains(text, ":"+strconv.Itoa(port)) {
+		t.Fatalf("BASE 端口不对")
+	}
 }
 
 func TestHTTPRoutes(t *testing.T) {

@@ -2,7 +2,6 @@
 dist/
 /build/
 *.apk
-!lite-apk/assets/bundled-apks/*.apk
 *.exe
 *.dmg
 *.zip
