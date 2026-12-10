@@ -586,7 +586,14 @@ public final class OverlayService extends Service {
     private void buildGrid(int ax, int ay) {
         int gap = dp(10);
         int width = Math.max(1, Math.min(safe.width() - 2 * gap, dp(570)));
-        int height = Math.max(1, Math.min(safe.height() - 2 * gap, dp(455)));
+        // 高度跟内容走：只有 4 个应用时不该给一个 455dp 的空面板
+        int onPage = Math.max(1, Math.min(16, apps.size() - page * 16));
+        int rows = Math.max(1, (onPage + 3) / 4);
+        int rowH = dp(72);
+        int headH = dp(48);
+        int footH = pageTotal() > 1 ? dp(40) : dp(10);
+        int height = Math.max(1, Math.min(safe.height() - 2 * gap,
+                Math.min(dp(455), headH + rows * rowH + footH)));
         int x = clamp(ax + iconSize / 2 + gap, gap, safe.width() - width - gap);
         if (ax > safe.width() / 2) x = clamp(ax - iconSize / 2 - gap - width, gap, safe.width() - width - gap);
         int y = clamp(ay - height / 2, gap, safe.height() - height - gap);
@@ -598,7 +605,7 @@ public final class OverlayService extends Service {
         put(stage, sheet, width, height, x, y);
         sheet.setPivotX(clamp(ax - x, 0, width));
         sheet.setPivotY(clamp(ay - y, 0, height));
-        int pad = Math.min(dp(17), width / 12), head = Math.min(dp(52), height / 6);
+        int pad = Math.min(dp(17), width / 12), head = Math.min(dp(48), Math.max(dp(36), height / 4));
         TextView title = text("所有应用", 20, ink());
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -615,6 +622,7 @@ public final class OverlayService extends Service {
         }
         int foot = pageTotal() > 1 ? Math.min(dp(40), height / 7) : pad;
         int gridW = width - 2 * pad, gridH = Math.max(1, height - head - foot);
+        int slotH = Math.max(1, gridH / 4);
         pages = new PageStrip(gridW, gridH);
         put(sheet, pages, gridW, gridH, pad, head);
         if (pageTotal() > 1) {
@@ -704,9 +712,11 @@ public final class OverlayService extends Service {
     private View appGrid(int index, int height) {
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        int slotH = Math.max(1, height / 4);
+        int count = Math.max(0, Math.min(16, apps.size() - index * 16));
+        int rows = Math.max(1, Math.min(4, (count + 3) / 4));
+        int slotH = Math.max(1, height / rows);
         int imageH = Math.max(1, Math.min(dp(43), (int) (slotH * .56f)));
-        for (int r = 0; r < 4; r++) {
+        for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(this);
             grid.addView(row, new LinearLayout.LayoutParams(-1, 0, 1));
             for (int c = 0; c < 4; c++) {

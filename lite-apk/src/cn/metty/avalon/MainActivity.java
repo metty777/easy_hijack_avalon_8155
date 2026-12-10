@@ -96,10 +96,9 @@ public class MainActivity extends Activity {
         header.addView(ui.text(versionName(), 13, ui.muted));
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
-        // ---- 内容 ----
-        LinearLayout body = ui.col();
+        // ---- 内容（可滚动：车机与手机横屏高度都不够，三张卡必须能滑）----
+        LinearLayout body = ui.scroller(root);
         ui.pad(body, 30, 6, 30, 18);
-        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // 状态卡
         LinearLayout status = ui.card();

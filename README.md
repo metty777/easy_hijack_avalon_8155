@@ -1,109 +1,182 @@
-# ⚡ easy_hijack_avalon_8155
+<div align="center">
 
-**丰田亚洲龙 8155（SWX157 · 德赛 23MM）车机 · 精简助手 APK + 电脑端分发器 —— 私有仓库**
+# ⚡ Avalon 精简版助手
 
-> 🔒 PRIVATE。本仓承接 `avalon-assistant`（完整版）的裁剪产物与配套桌面工具。
-> 与完整版**同包名同签名** → 车机上二者互斥（装这个就覆盖那个）。
-> 定位：**白纸车首次装机**。你们自己车始终跑完整版。
+**丰田亚洲龙 8155 车机（德赛 23MM · SWX157）一键装机包 —— 小白照做就行**
 
-## 两件产物
+[![car](https://img.shields.io/badge/car-Toyota%20Avalon%202024%20%C2%B7%20SA8155P-EF4444?style=flat-square)](#)
+[![android](https://img.shields.io/badge/Android-11%20%C2%B7%20DSV%2023MM-3B82F6?style=flat-square)](#)
+[![root](https://img.shields.io/badge/root-not%20required-8B98A5?style=flat-square)](#-三件套是怎么工作的)
+[![apk](https://img.shields.io/badge/apk-vc100%20%C2%B7%209.8%20MB-F97316?style=flat-square)](../../releases)
+[![desktop](https://img.shields.io/badge/desktop-Windows%20x64%20%C2%B7%20macOS%20universal-22C55E?style=flat-square)](desktop/README.md)
 
-| 产物 | 形态 | 干什么 |
+</div>
+
+> 🎯 给车机装一个**只做三件事**的助手：关防火墙、开沙发管家、开工程模式；外加一个常驻悬浮球。
+> 🧰 配套一个**电脑端小工具**：把 APK 拖进去，它自己在电脑上开个下载服务，车机两条命令就装完。
+> 🚗 只针对 **SWX157 固件**实测；不 root、不刷机、不动系统分区。
+
+<img src="docs/img/home.png" alt="助手主页" width="100%">
+
+## 📑 目录
+
+- [🚀 三步装到车上](#-三步装到车上)
+- [📸 长什么样](#-长什么样)
+- [🩹 出问题了怎么办](#-出问题了怎么办排障表)
+- [🧩 三件套是怎么工作的](#-三件套是怎么工作的)
+- [📦 仓库里有什么](#-仓库里有什么)
+- [🔐 三条铁律](#-三条铁律)
+- [🛠 想自己构建](#-想自己构建)
+- [📄 版本与校验](#-版本与校验)
+
+## 🚀 三步装到车上
+
+### 0. 先下载三件套
+
+打开 [**Releases**](../../releases/latest)，这一页里的东西**都要下**：
+
+| 下载 | 给谁用 | 大小 |
 |---|---|---|
-| [`lite-apk/`](lite-apk/) | APK · `com.autoai.appstore` · targetSdk 22 · **9.8 MB**（内含沙发管家 11.3 MB） | 三按钮（一键关闭防火墙 / 打开沙发助手 / 打开工程模式）+ 悬浮球（单击=全部应用，长按=返回/主页/沙发助手/中央所有应用）+ **原厂白名单自动提交** + **内置沙发管家**（装助手时一起装并授装权） |
-| [`desktop/`](desktop/) | Go + Wails 单窗口 · Windows x64 + macOS universal | 启动即在 8090 起局域网 HTTP 服务；**拖入 APK 当场按模板生成 `install.sh` 放进服务根目录**，车机控制台 `curl` 拉取后静默装 |
+| `easy_hijack-macos-universal.dmg` | Mac（Intel / Apple Silicon 通吃） | ~21 MB |
+| `easy_hijack.exe` | Windows 64 位 | ~10 MB |
+| `AvalonLite-1.0-code100.apk` | 车机装的那个包（**别自己点安装**，交给第 2 步） | ~10 MB |
 
-**零 root、零 daemon、零文件邮箱。** 两条腿都跑在 uid1000：白名单走原厂 normal 权限 binder（装完即工作），防火墙走无障碍代敲工程模式控制台。
+### 1. 电脑上打开分发工具
 
-## 进度
+- **Mac**：双击 dmg → 把 `easy_hijack.app` 拖进「应用程序」→ 双击打开。
+  第一次会被系统拦一下：**右键 → 打开**（或 系统设置 → 隐私与安全性 → 仍要打开）。
+- **Windows**：双击 `easy_hijack.exe`。SmartScreen 拦的时候点 **更多信息 → 仍要运行**。
 
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| M0 | 方案确认（D1–D14 决策记录） | ✅ [`docs/PLAN.md`](docs/PLAN.md) v0.3 |
-| M1 | 骨架 + 三按钮 + 无障碍代敲链 + install.sh | ✅ vc100 出包 |
-| M2 | 悬浮球环 + 4×4 应用页 | ✅ 同批 |
-| M3 | 原厂白名单（15min 重放 / 安装触发 / 手动页） | ✅ 同批 |
-| M4 | 桌面端 + 三端产物 + CI | ✅ 本机 universal `.app` 端到端已验证；CI 出 Windows/macOS zip |
+打开后会弹两个系统授权，**都点允许**：
 
-**当前产物**：`dist/AvalonLite-1.0-code100.apk`（10232757 B · sha256 `65736ead…` · vc100 · 7 权限 · 6 组件 · 12 个源文件 2,437 行 · 内含 `assets/bundled-apks/shafa-hd-4.9.92.apk`）
-**桌面端**：`desktop/build/bin/easy_hijack.app`（universal，ad-hoc 签名，本机起服务 + 拉 install.sh 验证通过）
+- macOS：「是否允许 easy_hijack 接受传入网络连接？」→ **允许**
+- Windows Defender 防火墙：「是否允许此应用通信」→ 勾 **专用网络** → 允许
 
-## 构建
+窗口顶部会显示一个类似 `192.168.1.10:8090` 的地址 —— 那就是后面车机要连的地方。
 
-```bash
-# APK（需要 ANDROID_SDK_ROOT 与 probe.jks）
-cd lite-apk && python3 build.py         # → dist/AvalonLite-1.0-code<vc>.apk
+### 2. 把 APK 拖进去，然后去车机上跑两条命令
 
-# 桌面端（macOS 不依赖 wails CLI）
-bash tools/build_macos_app.sh universal
-#   → desktop/build/bin/easy_hijack.app
-#   → desktop/build/bin/easy_hijack-macos-universal.dmg（Release 只发这个）
-# Windows：cd desktop && wails build -platform windows/amd64   → easy_hijack.exe
+把刚下的 `AvalonLite-1.0-code100.apk` **拖进窗口**，窗口里立刻会出现：
 
-# 自测
-cd desktop && go vet ./... && go test ./... -count=1
-python3 tools/check_constants.py        # 13 项常量对账
-```
+- `install.sh`（工具自动生成好的安装脚本）
+- 沙发管家 apk（从助手包里自动拆出来的）
+- 卡片里两条命令（可一键复制）
 
-> D8 用 `cmdline-tools/latest/lib/r8.jar`（9.x）：build-tools 34 自带的 d8 8.2.2 读不了
-> JDK 26 javac 给内部类生成的「无名 MethodParameters」，会 NPE。
+然后让车机连到**同一个 Wi-Fi / 热点**（和电脑同一个局域网），进 **工程模式 → 以太网检测**，把两条命令**一条一条**粘贴执行：
 
-## 发布（仓库只放源码，二进制只进 Release）
-
-**一个 Release 三件东西，同一入口下齐：**
-
-| 资产 | 给谁 | 形态 |
-|---|---|---|
-| `easy_hijack-macos-universal.dmg` | Mac | universal（arm64+x64），挂载即见 `.app` + 「应用程序」软链，拖进去就装 |
-| `easy_hijack.exe` | Windows x64 | 裸单文件，无安装器、无压缩包 |
-| `AvalonLite-*.apk` | 车机 | 车上同钥签名，内含沙发管家；**不手动装**，拖进桌面端由它生成 install.sh |
-| `SHA256SUMS.txt` | 校验 | 三件套的 sha256 清单 |
-
-- **不发 zip**：macOS 只发 `.dmg`（`.app` 是目录，GitHub Release 只能挂文件），Windows 只发裸 `.exe`。
-- **自动构建**：push 到 `main` 自动跑 `build-desktop`，刷新滚动 Release `desktop-latest`（同时跑 macOS dmg 与 Windows exe）；打 `v*` tag 出正式 Release；也可手动 `workflow_dispatch`。
-- `dist/`、`desktop/build/bin/` 全部在 `.gitignore` 里 —— 构建产物永不入库。
-
-## 三步装到车上（用户视角）
-
-| # | 谁 | 做什么 |
-|---|---|---|
-| 1 | 电脑 | 从 Release 下载 `easy_hijack-macos-universal.dmg` / `easy_hijack.exe`，打开。macOS 首次右键→打开，Windows 首次「更多信息→仍要运行」；弹「允许接受传入连接」→ 允许 |
-| 2 | 电脑 | 把 `AvalonLite-*.apk` **拖进窗口** —— 软件当场把 `install.sh` 生成到服务根目录（内含沙发管家），界面上直接给出两条命令 |
-| 3 | 车机 | 进「工程模式 → 以太网检测」，把两条命令依次粘贴执行；装完自动打开助手 |
-
-```text
-curl -m 900 -o /sdcard/c2/install.sh http://<界面显示的IP>:8090/install.sh
+```sh
+curl -m 900 -o /sdcard/c2/install.sh http://192.168.1.10:8090/install.sh
 sh /sdcard/c2/install.sh
 ```
 
-前提只有两条：电脑与车机在同一局域网；系统防火墙放行 8090。
-`install.sh` 里做的事（全部自动）：
-1. 助手包：尺寸 → sha256 → 流式 `pm install-create/write/commit` → `dumpsys` 回读 versionCode；
-2. 钥匙：`pm grant WRITE_SECURE_SETTINGS`（无障碍自开链的前提）；
-3. **沙发管家**：助手 APK 里内置（`assets/bundled-apks/`），桌面端自动释放到服务根 → 一起校验 + 静默安装 → `appops set … REQUEST_INSTALL_PACKAGES allow` 授装权；
-4. `am start` 打开助手。
-全程写 `/sdcard/c2/install.log`（纯 ASCII），末尾 `cat` 给结论。
+> 第一条是「把脚本下到车机」，第二条才是「执行脚本」。**别用 `&&` 连成一条** —— 这台车的控制台一条命令一个进程，连起来会失败。
 
-## 三条铁律
-
-1. **包名恒为 `com.autoai.appstore`** —— 原厂清理白名单与语音「打开应用商店」的既定入口；换名 = 装完被静默卸载。
-2. **签名恒用 `probe.jks`**（alias `probe`，CN=Avalon Gateway，指纹 `1efdd947…`）—— 换钥 = 车上覆盖安装 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。
-3. **`targetSdk` 锁定 22，不上调** —— 上调会触发运行时权限、分区存储、包可见性三重收紧，应用列表/沙发/工程模式会同时静默失效。
-
-## 目录
+脚本会自己做完这些，大约 1–2 分钟：
 
 ```text
-lite-apk/    AndroidManifest.xml · src/(12 java) · res/ · assets/{orbs,scripts} · build.py
-desktop/     Go + Wails：internal/hub（HTTP/AXML/模板）+ frontend（无构建步骤）
-tools/       install.sh.tmpl · make_install.py · check_constants.py · build_macos_app.sh
-docs/        PLAN.md（方案 v0.3）· 验收_M1.md（上车验收单）
-.github/     workflows：build-lite-apk.yml · build-desktop.yml
-dist/        产物（git 忽略）
+下助手包 → 校验 → 静默安装 → 给助手「钥匙」权限
+         → 下沙发管家 → 校验 → 静默安装 → 给沙发装权
+         → 打开助手
 ```
 
-## 回滚
+看到最后一行是 **`LITE_OK vc=100`** 就成了。
 
-- **车上**：装回完整版（同签名直接覆盖）——`adb install -r ../AvalonAssistant/dist/Avalon-0.1-beta-code40-native.apk`
-- **本仓**：`git revert <commit>`；整仓废弃则 `gh repo delete metty777/easy_hijack_avalon_8155 --yes`
+### 3. 完事后点一下按钮
 
-✍️ made by metty
+在助手界面点 **「一键关闭防火墙」**：它会自己进工程模式跑一趟、约 10 秒后回到助手，状态行变成 **「外网已通（HTTP 204）」**。
+
+之后随便用：
+
+- 悬浮球：**单击**弹所有应用，**长按**弹环形菜单（上=主页 / 左下=返回 / 右下=沙发助手 / 中央=所有应用）；可以拖着走，松手自动吸边。
+- 「打开沙发助手」「打开工程模式」直接点。
+
+## 📸 长什么样
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/apps.png" alt="所有应用"><br><sub><b>单击悬浮球</b>：4×4 全部应用（多了能横滑翻页）</sub></td>
+<td width="50%"><img src="docs/img/ring.png" alt="环形菜单"><br><sub><b>长按悬浮球</b>：主页 / 所有应用 / 返回 / 沙发助手</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/img/whitelist.png" alt="白名单页"><br><sub><b>应用白名单</b>：自动提交给原厂管家</sub></td>
+<td width="50%"><img src="docs/img/ball.png" alt="桌面常驻"><br><sub><b>球常驻在桌面</b>：不在助手里也能随时点</sub></td>
+</tr>
+</table>
+
+> 图是在一台普通 Android 手机上截的（方便截图）。车机上唯一的不同：**「应用白名单」会显示绿色「已确认 N 项」**；手机上找不到原厂管家服务，所以显示「不可用」。
+
+## 🩹 出问题了怎么办（排障表）
+
+通用套路：**所有修复都在「工程模式 → 以太网检测」的输入框里跑，一个框一条命令，回车执行。**
+
+| 症状 | 原因 | 怎么修 |
+|---|---|---|
+| **沙发管家装应用时弹「未知来源」/点安装没反应** | 沙发缺「安装未知应用」权限 | 控制台跑 `appops set com.shafa.markethd REQUEST_INSTALL_PACKAGES allow`，回沙发再点安装 |
+| 沙发管家压根没装上 | 脚本里沙发那步失败 | 看日志有没有 `SHAFA_ABSENT`；控制台跑 `pm install -r /sdcard/c2/shafa-hd-4.9.92.apk` 补装，再跑上面那条 appops |
+| 点「一键关闭防火墙」没反应 / 提示「本机还没有钥匙」 | 钥匙 `WRITE_SECURE_SETTINGS` 没授上 | 控制台跑 `pm grant com.autoai.appstore android.permission.WRITE_SECURE_SETTINGS`，回助手再点一次 |
+| 提示「无障碍开关是开的但系统没挂上」 | 升级/重装后系统没重连无障碍服务 | 再点一次按钮 1（它会自动重挂）；或跑 `settings get secure enabled_accessibility_services` 看里面有没有 `cn.metty.avalon.AutoService` |
+| 悬浮球不见了 | 悬浮窗权限被关 / 服务被杀 | 控制台跑 `appops set com.autoai.appstore SYSTEM_ALERT_WINDOW allow`，再打开一次助手 |
+| 状态行「应用白名单 · 不可用」 | 找不到原厂管家 `com.desaysv.vehiclemonitor` | 控制台跑 `dumpsys package com.desaysv.vehiclemonitor \| head -5` 确认服务在 |
+| 脚本报 `SIZE_BAD` / `SHA_BAD` | 下载不完整，或电脑端换过包而脚本没重生成 | 回电脑端重新下 `install.sh`（它是现算的），再重跑两条命令 |
+| 车机 `curl` 连不上电脑 | 不在同一局域网 / 防火墙拦了 | 车机换个热点；电脑防火墙放行 8090；命令里的 IP 换成窗口显示的那个 |
+| 端口 8090 被占用 | 电脑上别的服务占了 | 工具会自动顺延到 8091…，**以窗口显示的端口为准** |
+| 全都不对 | —— | 控制台跑 `cat /sdcard/c2/install.log`，把最后 30 行发 Issue |
+
+## 🧩 三件套是怎么工作的
+
+```text
+你的电脑                                    车机（uid1000 控制台）
+┌──────────────────────────┐              ┌───────────────────────────┐
+│ easy_hijack（窗口）       │              │ 工程模式 → 以太网检测      │
+│  ├ HTTP 服务 :8090        │  ←─ 局域网 ─→ │ curl 拉 install.sh         │
+│  ├ /install.sh（现算）    │              │ sh install.sh              │
+│  ├ /f/助手.apk            │              │  ├ pm install 助手         │
+│  ├ /f/沙发管家.apk        │              │  ├ pm grant 钥匙           │
+│  └ 拖入即生成            │              │  ├ pm install 沙发 + 授装权 │
+└──────────────────────────┘              │  └ am start 打开助手        │
+                                          └───────────────────────────┘
+```
+
+小白只需要知道三句：
+
+1. **不需要 root**。工程模式那个控制台本来就是 uid1000 系统身份，装包、授权、改属性它都能干。
+2. **包名和签名不能改**。包名固定 `com.autoai.appstore`（原厂清理白名单认它），签名固定一把钥匙 —— 改了就会「装完 10 秒被静默卸载」或「覆盖安装失败」。
+3. **沙发管家塞在助手包里**，电脑端会把它拆出来单独装 —— 因为 Android 不能直接安装「另一个 APK 里面的 APK」。
+
+## 📦 仓库里有什么
+
+| 目录 | 内容 |
+|---|---|
+| [`lite-apk/`](lite-apk/) | 车机助手源码（Java · 无 Gradle · `build.py` 直构）+ 内置沙发管家 |
+| [`desktop/`](desktop/) | 电脑端（Go + Wails 单窗口）：HTTP 服务、拖拽、`install.sh` 生成 |
+| [`tools/`](tools/) | `install.sh.tmpl` 模板、`make_install.py`、`check_constants.py`、`build_macos_app.sh` |
+| [`docs/`](docs/) | 方案 `PLAN.md`、上车验收单 `验收_M1.md`、截图 |
+
+## 🔐 三条铁律
+
+1. 包名恒为 `com.autoai.appstore`；
+2. 签名恒用同一把钥匙（换钥 = 覆盖安装失败）；
+3. `targetSdk` 锁 22 不上调（上调会让悬浮窗、应用列表、存储权限全部变样）。
+
+## 🛠 想自己构建
+
+```bash
+# 车机 APK（需要 ANDROID_SDK_ROOT 与 probe.jks）
+cd lite-apk && AVALON_SIGNING_PASS=你的口令 python3 build.py
+
+# 电脑端（macOS，不依赖 wails CLI）
+bash tools/build_macos_app.sh universal          # → .app + .dmg
+# Windows：cd desktop && wails build -platform windows/amd64
+
+# 自测
+cd desktop && go test ./... && cd .. && python3 tools/check_constants.py
+```
+
+## 📄 版本与校验
+
+当前 Release：**vc100 · `AvalonLite-1.0-code100.apk` · 10,232,757 B**
+校验值以 Release 页里的 `SHA256SUMS.txt` 为准（每次构建都会变，因为 APK 里有时间戳）。
+
+<div align="center">
+<sub>✍️ made by metty · 只在 SWX157 上实测过，别的固件不敢保证</sub>
+</div>
