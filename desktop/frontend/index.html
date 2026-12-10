@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>easy_hijack · Avalon 精简版分发器</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark">A</span>
+    <div class="titles">
+      <h1>Avalon 精简版分发器</h1>
+      <p>把 APK 拖进来 → 车机控制台两条命令装完</p>
+    </div>
+  </div>
+  <div class="pill" id="pill"><span class="dot"></span><span id="pillText">检测中…</span></div>
+</header>
+
+<main>
+  <section class="left">
+    <div class="drop" id="drop">
+      <div class="dropIcon">↓</div>
+      <div class="dropTitle">把 APK / install.sh 拖到这里</div>
+      <div class="dropHint">同名文件会先备份为 .bak-&lt;时间戳&gt;；拖入即刻可下载</div>
+      <button class="ghost" id="pick">或者点这里选择文件…</button>
+    </div>
+    <div class="filesHead">
+      <h2>服务根目录</h2>
+      <span class="mono" id="rootPath">—</span>
+    </div>
+    <div class="files" id="files"><div class="empty">还没有文件</div></div>
+  </section>
+
+  <aside class="right">
+    <div class="card">
+      <h2>局域网地址</h2>
+      <p class="hint">车机与电脑必须在同一局域网（网线不行，用同一个 Wi-Fi / 热点）。点选一个地址：</p>
+      <div class="ips" id="ips"></div>
+      <div class="row">
+        <label for="port">端口</label>
+        <input id="port" type="number" min="1024" max="65535" value="8090">
+        <button class="ghost" id="applyPort">应用</button>
+      </div>
+      <div class="base mono" id="base">—</div>
+    </div>
+
+    <div class="card">
+      <h2>车机控制台 · 两条命令</h2>
+      <p class="hint">工程模式 → 以太网检测，一条一条跑，不要拼接：</p>
+      <pre id="cmds">—</pre>
+      <div class="row">
+        <button id="copy">复制两条命令</button>
+        <button class="ghost" id="preview">查看 install.sh</button>
+      </div>
+      <div class="status" id="action"></div>
+    </div>
+
+    <div class="card tight">
+      <button class="ghost" id="root">打开服务根目录</button>
+      <button class="ghost" id="restart">重启服务</button>
+    </div>
+  </aside>
+</main>
+
+<dialog id="viewer">
+  <div class="viewerHead">
+    <h2>install.sh（现算生成）</h2>
+    <button class="ghost" id="closeViewer">关闭</button>
+  </div>
+  <pre id="viewerText"></pre>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

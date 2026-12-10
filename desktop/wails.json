@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "easy_hijack",
+  "outputfilename": "easy_hijack",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "metty",
+    "email": ""
+  },
+  "info": {
+    "companyName": "metty",
+    "productName": "easy_hijack",
+    "productVersion": "1.0.0",
+    "copyright": "made by metty",
+    "comments": "Avalon 精简版分发器（局域网装机）"
+  }
+}

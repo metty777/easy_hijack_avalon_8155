@@ -1,0 +1,128 @@
+name: build-lite-apk
+
+# 精简助手 APK（签名必须是车上那把 probe.jks，指纹 1efdd947…，换钥=车上装不上）
+# 需要的仓库 Secrets：
+#   AVALON_SIGNING_KEY_B64  —— probe.jks 的 base64
+#   AVALON_SIGNING_PASS     —— keystore 口令
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '是否创建 Release（默认否）'
+        required: false
+        default: 'false'
+  push:
+    tags: ['code*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK 组件（build-tools 34.0.0 + platform 34）
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SM="$(find "$SDK" -name sdkmanager -type f | head -1)"
+          test -n "$SM"
+          need=0
+          [ -d "$SDK/build-tools/34.0.0" ] || need=1
+          [ -f "$SDK/platforms/android-34/android.jar" ] || need=1
+          if [ "$need" = 1 ]; then
+            "$SM" --install "build-tools;34.0.0" "platforms;android-34" </dev/null >/tmp/sdk.log 2>&1 \
+              || { { yes 2>/dev/null || true; } | "$SM" --licenses >/dev/null 2>&1 || true; \
+                   "$SM" --install "build-tools;34.0.0" "platforms;android-34" </dev/null >>/tmp/sdk.log 2>&1; }
+          fi
+          test -d "$SDK/build-tools/34.0.0"
+          test -f "$SDK/platforms/android-34/android.jar"
+
+      - name: 落地签名密钥
+        env:
+          KS_B64: ${{ secrets.AVALON_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KS_B64:-}" ]; then
+            echo "::error::缺少 Secrets.AVALON_SIGNING_KEY_B64（probe.jks 的 base64）"; exit 1
+          fi
+          mkdir -p ../android_gateway
+          printf '%s' "$KS_B64" | base64 -d > ../android_gateway/probe.jks
+          test -s ../android_gateway/probe.jks
+
+      - name: 构建 APK
+        env:
+          AVALON_SIGNING_KEY: ${{ github.workspace }}/../android_gateway/probe.jks
+          AVALON_SIGNING_PASS: ${{ secrets.AVALON_SIGNING_PASS }}
+        run: |
+          set -euo pipefail
+          cd lite-apk && python3 build.py
+
+      - name: 校验签名指纹（必须与车上一致）
+        run: |
+          set -euo pipefail
+          APK="$(ls dist/*.apk | head -1)"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          FP="$("$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --print-certs "$APK" \
+                | grep -oE '[0-9a-f]{64}' | head -1)"
+          EXPECT=1efdd94777c684db3c75917664019e60678af5ed8ed47015b66af05d5b50e8ce
+          echo "签名指纹: $FP"
+          [ "$FP" = "$EXPECT" ] || { echo "::error::签名指纹不对（$FP）"; exit 1; }
+          python3 tools/check_constants.py --apk "$APK" --script dist/install.sh \
+            || echo "（install.sh 未生成时跳过常量对账）"
+
+      - name: SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.apk | tee SHA256SUMS-apk.txt
+          { echo '### APK'; echo '```'; cat SHA256SUMS-apk.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-apk
+          if-no-files-found: error
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS-apk.txt
+            tools/install.sh.tmpl
+            tools/make_install.py
+
+  release:
+    needs: [apk]
+    if: github.ref_type == 'tag' || inputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 创建/更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_REF: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_REF:-lite-latest}"
+          ls -l dist
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "Avalon 精简版 $TAG" \
+                 --notes "白纸车首装包：三按钮 + 悬浮球 + 自动白名单（vc100 起）" \
+                 --target "$GITHUB_SHA" || true
+          gh release upload "$TAG" dist/*.apk dist/SHA256SUMS-apk.txt dist/install.sh.tmpl --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "  \(.name)  \(.size) B"'

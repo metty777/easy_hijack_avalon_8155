@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -15,31 +16,59 @@ import android.widget.Toast;
 import com.autoai.appstore.R;
 
 /**
- * 主页：三个按钮 + 状态卡。
+ * 主页：三个按钮 + 状态卡（状态卡里的「应用白名单」行可点进白名单页）。
  *
  * 1) 一键关闭防火墙 —— 走无障碍代敲工程模式控制台（uid1000）执行 sh /sdcard/c2/fw.sh；
  * 2) 打开沙发助手 —— 普通 startActivity；
  * 3) 打开工程模式 —— 普通 startActivity。
  *
- * 白纸车首装后：钥匙由 install.sh 预置 → 无障碍自开 → 按钮 1 全自动。
+ * 白纸车首装后：钥匙由 install.sh 预置 → 无障碍自开 → 按钮 1 全自动；
+ * 白名单腿零门槛（normal 权限），GuardianService 一落盘就在后台跑。
  */
 public class MainActivity extends Activity {
     static volatile boolean visible;
 
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private UiKit ui;
-    private TextView keyState, a11yState, lastState, firewallTitle, firewallHint;
+    final Handler main = new Handler(Looper.getMainLooper());
+    UiKit ui;
+
+    private FrameLayout host;
+    private WhitelistScreen whitelist;
+    private TextView keyState, a11yState, whiteState, lastState, firewallTitle;
     private boolean ticking;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         ui = new UiKit(this);
-        setContentView(shell());
-        // 悬浮球常驻：app 一被打开就确保服务在跑（开机另有 StartupReceiver）。
+        host = new FrameLayout(this);
+        host.setBackgroundColor(ui.bg);
+        setContentView(host);
+        showHome();
+        // 两个常驻服务：悬浮球 + 自动白名单。
         OverlayService.sync(this);
+        GuardianService.sync(this);
     }
 
-    private View shell() {
+    // ---------------------------------------------------------------- 两个页面
+
+    private void showHome() {
+        whitelist = null;
+        host.removeAllViews();
+        host.addView(home(), new FrameLayout.LayoutParams(-1, -1));
+        refresh();
+    }
+
+    private void showWhitelist() {
+        whitelist = new WhitelistScreen(this, ui, this::showHome);
+        host.removeAllViews();
+        host.addView(whitelist.build(), new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    @Override public void onBackPressed() {
+        if (whitelist != null) { showHome(); return; }
+        super.onBackPressed();
+    }
+
+    private View home() {
         LinearLayout root = ui.col();
         root.setBackgroundColor(ui.bg);
         root.setFocusableInTouchMode(true);
@@ -54,11 +83,9 @@ public class MainActivity extends Activity {
         ui.gap(header, 12);
         LinearLayout titles = ui.col();
         titles.addView(ui.bold("Avalon 精简版", 24, ui.ink));
-        titles.addView(ui.text("一键关防火墙 · 悬浮球 · 白名单", 14, ui.muted));
+        titles.addView(ui.text("一键关防火墙 · 悬浮球 · 自动白名单", 14, ui.muted));
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView version = ui.text(versionName(), 13, ui.muted);
-        version.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(version);
+        header.addView(ui.text(versionName(), 13, ui.muted));
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- 内容 ----
@@ -68,17 +95,18 @@ public class MainActivity extends Activity {
 
         // 状态卡
         LinearLayout status = ui.card();
-        ui.pad(status, 18, 14, 18, 14);
+        ui.pad(status, 18, 12, 18, 12);
         body.addView(status, new LinearLayout.LayoutParams(-1, -2));
         keyState = statusRow(status, "钥匙（WRITE_SECURE_SETTINGS）");
         statusDivider(status);
         a11yState = statusRow(status, "无障碍通道");
         statusDivider(status);
+        whiteState = statusRow(status, "应用白名单");
+        statusDivider(status);
         lastState = statusRow(status, "上一次执行");
 
         ui.space(body, 16);
 
-        // 三个按钮
         action(body, "一键关闭防火墙", "自动进工程模式执行关防火墙，约十秒后回到这里",
                 () -> {
                     String message = AutoService.kick(MainActivity.this);
@@ -91,7 +119,7 @@ public class MainActivity extends Activity {
         action(body, "打开工程模式", "dsvengmode：以太网检测控制台（手跑 install.sh 的入口）",
                 () -> AutoService.openEngMode(this), false);
 
-        ui.space(body, 12);
+        ui.space(body, 10);
         TextView note = ui.text("请在驻车时操作。首次装机需要在工程模式控制台跑一次 install.sh。", 14, ui.muted);
         note.setGravity(Gravity.CENTER);
         body.addView(note, new LinearLayout.LayoutParams(-1, -2));
@@ -127,8 +155,7 @@ public class MainActivity extends Activity {
     /** 一张可点的大卡：标题 + 一行说明 + 右侧箭头。 */
     private void action(LinearLayout parent, String title, String hint, Runnable run, boolean primary) {
         LinearLayout card = ui.col();
-        card.setBackground(ui.round(primary ? ui.accentSoft : ui.panel,
-                primary ? ui.accent : ui.line, 16));
+        card.setBackground(ui.round(primary ? ui.accentSoft : ui.panel, primary ? ui.accent : ui.line, 16));
         card.setClipToOutline(true);
         ui.pad(card, 20, 16, 18, 16);
         ui.press(card);
@@ -138,15 +165,14 @@ public class MainActivity extends Activity {
         LinearLayout line = ui.row();
         TextView name = ui.bold(title, 21, ui.ink);
         line.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView arrow = ui.text("›", 24, ui.muted);
-        line.addView(arrow);
+        line.addView(ui.text("›", 24, ui.muted));
         card.addView(line, new LinearLayout.LayoutParams(-1, -2));
         ui.space(card, 5);
         card.addView(ui.text(hint, 14, ui.muted), new LinearLayout.LayoutParams(-1, -2));
 
         parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
         ui.space(parent, 12);
-        if (primary) { firewallTitle = name; firewallHint = null; }
+        if (primary) firewallTitle = name;
     }
 
     private void openPackage(String pkg) {
@@ -176,6 +202,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        if (keyState == null) return;
         boolean key = SelfEnable.secure(this);
         keyState.setText(key ? "已授权" : "未授权（跑一次 install.sh）");
         keyState.setTextColor(key ? ui.ok : ui.warn);
@@ -183,6 +210,18 @@ public class MainActivity extends Activity {
         boolean mounted = AutoService.inst != null;
         a11yState.setText(mounted ? "已挂载" : (key ? "未挂载（点按钮 1 自动挂）" : "未挂载"));
         a11yState.setTextColor(mounted ? ui.ok : (key ? ui.warn : ui.muted));
+
+        if (whiteState != null) {
+            if (!WhitelistClient.managerPresent(this)) {
+                whiteState.setText("不可用 ›");
+                whiteState.setTextColor(ui.warn);
+            } else {
+                boolean auto = GuardianService.auto(this);
+                whiteState.setText((auto ? "已确认 " : "自动已关 · ") + GuardianService.confirmedCount(this) + " 项 ›");
+                whiteState.setTextColor(auto ? ui.ok : ui.warn);
+            }
+            whiteState.setOnClickListener(v -> showWhitelist());
+        }
 
         String notice = AutoService.notice;
         if (notice == null || notice.isEmpty()) {
@@ -224,6 +263,7 @@ public class MainActivity extends Activity {
         super.onStart();
         visible = true;
         OverlayService.sync(this);
+        GuardianService.sync(this);
     }
 
     @Override protected void onResume() {

@@ -36,6 +36,8 @@
         </activity>
 
         <service android:name="cn.metty.avalon.OverlayService" android:exported="false"/>
+        <!-- 自动白名单：15 分钟全量重放 + 安装广播触发；与原厂管家 binder 通信，零特权 -->
+        <service android:name="cn.metty.avalon.GuardianService" android:exported="false"/>
 
         <!-- 无障碍通道：仅在用户点「一键关闭防火墙」时驱动一次 AutoDrive，平时无轮询无看门狗。 -->
         <service android:name="cn.metty.avalon.AutoService" android:exported="true"

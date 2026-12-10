@@ -1,0 +1,148 @@
+name: build-desktop
+
+# 桌面分发器：Windows x64 用 wails CLI（要 WebView2 loader 与 exe 资源），
+# macOS 用 tools/build_macos_app.sh（自己组装 .app，绕开 wails CLI 在新版 Go 上的坑）。
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '是否创建 Release（默认否）'
+        required: false
+        default: 'false'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macos-universal
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: desktop/go.sum
+
+      - name: go vet + 单元测试（hub：AXML 解析 / 模板 / HTTP 路由）
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./... -count=1
+
+      - name: 构建 universal .app（ad-hoc 签名）
+        env:
+          CGO_LDFLAGS: -framework UniformTypeIdentifiers
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: bash tools/build_macos_app.sh universal
+
+      - name: 冒烟（起服务 + 拉 install.sh）
+        run: |
+          set -euo pipefail
+          WWW="$HOME/Library/Application Support/easy_hijack/www"
+          mkdir -p "$WWW"
+          APK="$(ls dist/*.apk 2>/dev/null | head -1 || true)"
+          if [ -n "$APK" ]; then cp "$APK" "$WWW/"; fi
+          "desktop/build/bin/easy_hijack.app/Contents/MacOS/easy_hijack" >/tmp/app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 20); do
+            if curl -fsS -m 2 http://127.0.0.1:8090/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8090/healthz
+          curl -fsS http://127.0.0.1:8090/api/state | head -c 400; echo
+          if [ -n "$APK" ]; then curl -fsS http://127.0.0.1:8090/install.sh | head -3; fi
+          kill "$APP_PID"
+
+      - name: 打 zip
+        run: |
+          set -euo pipefail
+          cd desktop/build/bin
+          ditto -c -k --keepParent easy_hijack.app easy_hijack-macos-universal.zip
+          shasum -a 256 easy_hijack-macos-universal.zip | tee SHA256SUMS-macos.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          if-no-files-found: error
+          path: |
+            desktop/build/bin/easy_hijack-macos-universal.zip
+            desktop/build/bin/SHA256SUMS-macos.txt
+
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: desktop/go.sum
+
+      - name: 安装 wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+        shell: pwsh
+
+      - name: go vet + 单元测试
+        working-directory: desktop
+        run: |
+          go vet ./...
+          go test ./... -count=1
+        shell: pwsh
+
+      - name: wails build（Windows x64）
+        working-directory: desktop
+        run: |
+          $env:PATH = "$env:USERPROFILE\go\bin;$env:PATH"
+          wails build -platform windows/amd64 -clean
+          Get-ChildItem build\bin
+        shell: pwsh
+
+      - name: 打 zip + 校验和
+        run: |
+          Compress-Archive -Path desktop\build\bin\easy_hijack.exe -DestinationPath desktop\build\bin\easy_hijack-windows-x64.zip -Force
+          Get-FileHash desktop\build\bin\easy_hijack-windows-x64.zip -Algorithm SHA256 | Format-List
+        shell: pwsh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          if-no-files-found: error
+          path: desktop/build/bin/easy_hijack-windows-x64.zip
+
+  release:
+    name: release
+    needs: [macos, windows]
+    if: github.ref_type == 'tag' || inputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 创建/更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_REF: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_REF:-desktop-latest}"
+          ls -l dist
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "桌面分发器 $TAG" \
+                 --notes "easy_hijack 桌面端：Windows x64 + macOS universal（ad-hoc 签名）" \
+                 --target "$GITHUB_SHA" --latest=false || true
+          gh release upload "$TAG" dist/*.zip dist/SHA256SUMS-macos.txt --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "  \(.name)  \(.size) B"'

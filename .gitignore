@@ -1,22 +1,22 @@
-# 产物
+# 产物（可重新构建，不入库）
 dist/
-build/
+/build/
 *.apk
 *.exe
 *.dmg
-*.app/
 *.zip
+*.app/
+
+# 桌面端产物与依赖
+desktop/build/bin/
+desktop/frontend/node_modules/
+desktop/build/windows/
 
 # 签名与口令（绝不入库）
 *.jks
 *.keystore
 *.p12
 signing.env
-!*.jks.example
-
-# 桌面端
-desktop/frontend/node_modules/
-desktop/build/bin/
 
 # 系统
 .DS_Store
