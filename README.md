@@ -9,16 +9,19 @@
 
 | 产物 | 形态 | 干什么 |
 |---|---|---|
-| `lite-apk/` | Android APK（`com.autoai.appstore`，targetSdk 22，javac + aapt2 直构） | 车上只剩：三个按钮（一键关闭防火墙 / 打开沙发助手 / 打开工程模式）+ 悬浮球（单击=全部应用，长按=返回/主页/沙发助手/中央所有应用） |
-| `desktop/` | 单窗口桌面应用（Windows x64 · macOS arm64 · macOS x64） | 启动即内置 HTTP 服务（默认 8090），拖入 APK 即刻可下载，按模板生成 `install.sh`；车机以太网控制台 `curl` 拉取后执行即静默装 |
+| `lite-apk/` | Android APK（`com.autoai.appstore`，targetSdk 22，javac + aapt2 直构） | **白纸车首装专用**。三个按钮（一键关闭防火墙 / 打开沙发助手 / 打开工程模式）+ 悬浮球（单击=全部应用，长按=返回/主页/沙发助手/中央所有应用）+ 原厂白名单自动提交（首启全量 / 新装即入 / 15min 重放） |
+| `desktop/` | 单窗口桌面应用（Windows x64 · macOS universal） | 启动即内置 HTTP 服务（默认 8090，局域网），拖入 APK 即刻可下载，按模板生成 `install.sh`；车机工程模式控制台 `curl` 拉取后执行即静默装 |
+
+**零 root、零 daemon、零文件邮箱**：白名单走原厂 normal 权限 binder（装完即工作），防火墙走无障碍代敲工程模式控制台（uid1000）。共 11 类 / ~1,500 行 / 7 项权限。
 
 ## 状态
 
 | 项 | 值 |
 |---|---|
-| 阶段 | **方案待确认**（本仓当前只有骨架 + 方案文档，无实现代码） |
-| 方案文档 | [`docs/PLAN.md`](docs/PLAN.md) |
+| 阶段 | **方案 v0.2 参数已定**，等 M0 确认后进入 M1（当前无实现代码） |
+| 方案文档 | [`docs/PLAN.md`](docs/PLAN.md)（v0.2，含 11 条决策记录 D1–D11） |
 | 基线来源 | `metty777/avalon-assistant` @ `e002493`（code40） |
+| 目标环境 | 白纸车 · SWX157 · Android 11 · 你们自己车始终用完整版 |
 
 ## 三条铁律（从完整版继承，不可动）
 
