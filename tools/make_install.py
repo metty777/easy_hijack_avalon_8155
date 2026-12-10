@@ -100,8 +100,8 @@ def main() -> None:
     print("install: %s" % out)
     print()
     print("车机控制台两条命令：")
-    print("  curl -m 900 -o /sdcard/c2/install.sh %s/install.sh" % values["__BASE__"])
-    print("  sh /sdcard/c2/install.sh")
+    print("  curl -m 900 -o /sdcard/install.sh %s/install.sh" % values["__BASE__"])
+    print("  sh /sdcard/install.sh   # 注意：白纸车可能没有 /sdcard/c2，别下到那里去")
 
 
 if __name__ == "__main__":
